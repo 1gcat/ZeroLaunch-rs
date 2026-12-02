@@ -17,6 +17,7 @@ crate-type = ["rlib"]
 windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Foundation",
+    "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Gdi",
     "Management_Deployment",
     "Win32_System_Threading",
@@ -89,7 +90,6 @@ winreg.workspace = true
 scraper.workspace = true
 url.workspace = true
 fnv.workspace = true
-fontdb.workspace = true
 resvg.workspace = true
 usvg.workspace = true
 tiny-skia.workspace = true

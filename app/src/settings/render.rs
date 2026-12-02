@@ -1021,18 +1021,19 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.ensure_fonts(path, action, component, window, cx);
+        let source = self.font_source(action, component);
+        self.ensure_fonts(&source, window, cx);
         let path = path.to_vec();
         let value = self.value(&path).map(text_value).unwrap_or_default();
         let mut row = h_flex().gap_2().items_center();
-        if self.fonts_loaded(&path) {
-            let select = self.font_select(&path, &value, read_only, window, cx);
+        if self.fonts_loaded(&source) {
+            let select = self.font_select(&path, &source, &value, read_only, window, cx);
             row = row.child(
                 div()
                     .flex_1()
                     .child(Select::new(&select).w_full().disabled(read_only)),
             );
-        } else if self.font_failed(&path) {
+        } else if self.font_failed(&source) {
             row = row.child(
                 div()
                     .flex_1()
@@ -1040,16 +1041,14 @@ impl SettingsView {
                     .text_color(cx.theme().muted_foreground)
                     .child(self.tr("settings.fontLoadFailed")),
             );
-            let action = action.to_string();
-            let component = component.clone();
-            let path_for_retry = path.clone();
+            let source_for_retry = source.clone();
             row = row.child(
                 Button::new(format!("settings-font-retry-{}", path_id(&path)))
                     .label(self.tr("settings.retry"))
                     .small()
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.retry_fonts(&path_for_retry, cx);
-                        this.ensure_fonts(&path_for_retry, &action, &component, window, cx);
+                        this.retry_fonts(&source_for_retry, cx);
+                        this.ensure_fonts(&source_for_retry, window, cx);
                     })),
             );
         } else {

@@ -12463,7 +12463,6 @@ dependencies = [
  "dashmap",
  "encoding_rs",
  "fnv",
- "fontdb 0.24.0",
  "futures-util",
  "fuzzy-matcher",
  "globset",

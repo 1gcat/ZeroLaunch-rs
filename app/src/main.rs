@@ -61,7 +61,10 @@ fn main() {
 
             let state = Arc::new(AppState::new());
             let (command_tx, command_rx) = tokio::sync::mpsc::unbounded_channel();
-            let host = Arc::new(GpuiHost::new(command_tx));
+            let host = Arc::new(GpuiHost::new(
+                command_tx,
+                cx.foreground_executor().to_send(),
+            ));
             state.set_host(host.clone());
 
             let host_for_instance = host.clone();

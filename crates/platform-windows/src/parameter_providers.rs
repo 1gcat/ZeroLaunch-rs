@@ -1,6 +1,6 @@
 //! Windows 平台系统参数提供者实现
 
-use tracing::warn;
+use tracing::{debug, warn};
 use zerolaunch_plugin_api::services::parameter::provider::{
     ProviderError, SystemParameterProvider,
 };
@@ -15,6 +15,24 @@ thread_local! {
 /// 从系统剪贴板获取当前的文本内容
 pub struct WindowsClipboardProvider;
 
+/// 将剪贴板文本读取结果收敛为参数值；剪贴板为空或非文本格式时静默降级，真实异常记录告警。
+///
+/// 参数：`result` - `arboard::Clipboard::get_text` 的返回结果。
+/// 返回：剪贴板文本内容，无法读取时返回空字符串。
+fn resolve_clipboard_text(result: Result<String, arboard::Error>) -> String {
+    match result {
+        Ok(text) => text,
+        Err(arboard::Error::ContentNotAvailable) => {
+            debug!("剪贴板为空或不包含文本内容，使用空字符串");
+            String::new()
+        }
+        Err(e) => {
+            warn!("无法获取剪贴板文本: {:?}, 使用空字符串", e);
+            String::new()
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl SystemParameterProvider for WindowsClipboardProvider {
     /// 获取当前剪贴板内容
@@ -22,13 +40,7 @@ impl SystemParameterProvider for WindowsClipboardProvider {
     /// 返回：剪贴板文本内容，失败时返回空字符串（不返回错误，保证降级可用）
     async fn get_value(&self) -> Result<String, ProviderError> {
         match arboard::Clipboard::new() {
-            Ok(mut clipboard) => match clipboard.get_text() {
-                Ok(text) => Ok(text),
-                Err(e) => {
-                    warn!("无法获取剪贴板文本: {:?}, 使用空字符串", e);
-                    Ok(String::new())
-                }
-            },
+            Ok(mut clipboard) => Ok(resolve_clipboard_text(clipboard.get_text())),
             Err(e) => {
                 warn!("无法初始化剪贴板: {:?}, 使用空字符串", e);
                 Ok(String::new())
@@ -158,5 +170,81 @@ impl SystemParameterProvider for WindowsSelectionProvider {
         }
 
         Ok(String::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Level, Metadata, Subscriber};
+
+    use super::resolve_clipboard_text;
+
+    /// 统计 `WARN` 级别事件的最小 tracing 订阅器。
+    ///
+    /// 仅限本测试模块使用，用于验证剪贴板空内容/非文本格式不产生告警日志。
+    struct WarnCounter {
+        /// 记录收到的 `WARN` 级别事件数量。
+        warns: Arc<AtomicUsize>,
+    }
+
+    impl Subscriber for WarnCounter {
+        fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+            true
+        }
+
+        fn new_span(&self, _span: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+
+        fn record(&self, _span: &Id, _values: &Record<'_>) {}
+
+        fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
+
+        fn event(&self, event: &Event<'_>) {
+            if *event.metadata().level() == Level::WARN {
+                self.warns.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        fn enter(&self, _span: &Id) {}
+
+        fn exit(&self, _span: &Id) {}
+    }
+
+    /// 剪贴板为空或非文本格式（`ContentNotAvailable`）属于正常状态，应静默降级为空串且不记 WARN；
+    /// 真实访问失败（如 `ClipboardOccupied`）仍应记录 WARN 并降级为空串。
+    #[test]
+    fn content_not_available_does_not_emit_warn() {
+        let warns = Arc::new(AtomicUsize::new(0));
+        let subscriber = WarnCounter {
+            warns: Arc::clone(&warns),
+        };
+
+        tracing::subscriber::with_default(subscriber, || {
+            assert_eq!(resolve_clipboard_text(Ok("hello".to_string())), "hello");
+            assert_eq!(
+                resolve_clipboard_text(Err(arboard::Error::ContentNotAvailable)),
+                ""
+            );
+            assert_eq!(
+                warns.load(Ordering::Relaxed),
+                0,
+                "ContentNotAvailable 不应触发 WARN 告警"
+            );
+
+            assert_eq!(
+                resolve_clipboard_text(Err(arboard::Error::ClipboardOccupied)),
+                ""
+            );
+            assert_eq!(
+                warns.load(Ordering::Relaxed),
+                1,
+                "ClipboardOccupied 属于异常访问冲突，仍应记录 WARN"
+            );
+        });
     }
 }

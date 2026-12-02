@@ -1,4 +1,5 @@
 use crate::core::config::setting_builders::SchemaBuilder;
+use crate::runtime;
 use crate::utils::font_database;
 use async_trait::async_trait;
 use parking_lot::RwLock;
@@ -1068,7 +1069,11 @@ impl Configurable for AppearanceConfigComponent {
         match action {
             // 只读枚举系统字体，供字体选择器填充候选列表，不修改任何状态
             "list_fonts" => {
-                let mut fonts: Vec<String> = font_database::get_fonts().into_iter().collect();
+                let mut fonts: Vec<String> = runtime::spawn_blocking(font_database::get_fonts)
+                    .await
+                    .map_err(|error| format!("枚举系统字体任务异常: {error}"))?
+                    .into_iter()
+                    .collect();
                 fonts.sort();
                 Ok(serde_json::json!({ "fonts": fonts }))
             }

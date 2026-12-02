@@ -215,12 +215,12 @@ pub struct SettingsView {
     tag_inputs: HashMap<String, Entity<InputState>>,
     /// 正在执行的动作。
     action_loading: HashSet<String>,
-    /// 系统字体列表。
-    fonts: HashMap<String, Vec<String>>,
-    /// 已尝试加载字体的字段。
-    fonts_attempted: HashSet<String>,
-    /// 字体加载失败的字段。
-    font_errors: HashSet<String>,
+    /// 按字体来源 `(component_id, action)` 缓存的系统字体列表，同一组件内多个字体字段共享一次查询。
+    fonts: HashMap<(String, String), Vec<String>>,
+    /// 已尝试加载字体的来源 `(component_id, action)`，防止同来源多字段并发重复请求。
+    fonts_attempted: HashSet<(String, String)>,
+    /// 字体加载失败的来源 `(component_id, action)`。
+    font_errors: HashSet<(String, String)>,
     /// 字体选择器。
     font_selects: HashMap<String, Entity<SelectState<SearchableVec<String>>>>,
     /// 已解码的图片预览。
@@ -1713,28 +1713,33 @@ impl SettingsView {
             .unwrap_or_else(|| json!({}))
     }
 
-    /// 确保字体列表已开始加载。
-    /// 参数：path - 字段路径；action - 字体 action；component - 提供动作的组件。
+    /// 解析字体列表来源键 `(component_id, action)`。
+    /// 参数：action - 字体动作名；component - 显式指定的组件 id，缺省时回退当前选中组件。
+    /// 返回：用于去重共享的 `(component_id, action)` 元组。
+    pub(super) fn font_source(&self, action: &str, component: &Option<String>) -> (String, String) {
+        font_source_key(
+            component.as_deref(),
+            self.selected_component.as_deref(),
+            action,
+        )
+    }
+
+    /// 确保字体列表已开始加载；同 `(component_id, action)` 的多个字段共享一次请求。
+    /// 参数：source - 字体来源 `(component_id, action)`；window/cx - GPUI 上下文。
     /// 返回：无；失败后由渲染层提供重试。
     pub(super) fn ensure_fonts(
         &mut self,
-        path: &[Segment],
-        action: &str,
-        component: &Option<String>,
+        source: &(String, String),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let key = path_id(path);
-        if self.fonts_attempted.contains(&key) {
+        if self.fonts_attempted.contains(source) {
             return;
         }
-        self.fonts_attempted.insert(key.clone());
-        self.font_errors.remove(&key);
-        let component_id = component
-            .clone()
-            .or_else(|| self.selected_component.clone())
-            .unwrap_or_default();
-        let action = action.to_string();
+        let source = source.clone();
+        self.fonts_attempted.insert(source.clone());
+        self.font_errors.remove(&source);
+        let (component_id, action) = source.clone();
         let config = self.state.get_config_manager();
         let component_for_view = self.selected_component.clone();
         let (sender, receiver) = oneshot::channel();
@@ -1766,15 +1771,15 @@ impl SettingsView {
                             .unwrap_or_default();
                         fonts.sort();
                         fonts.dedup();
-                        this.fonts.insert(key, fonts);
+                        this.fonts.insert(source, fonts);
                     }
                     Ok(Err(error)) => {
-                        this.font_errors.insert(key.clone());
+                        this.font_errors.insert(source);
                         this.status =
                             Some(format!("{}: {error}", this.tr("settings.fontLoadFailed")));
                     }
                     Err(_) => {
-                        this.font_errors.insert(key.clone());
+                        this.font_errors.insert(source);
                         this.status = Some(this.tr("settings.fontLoadFailed"));
                     }
                 }
@@ -1785,35 +1790,36 @@ impl SettingsView {
     }
 
     /// 重试字体加载。
-    /// 参数：path - 字段路径。
+    /// 参数：source - 字体来源 `(component_id, action)`；cx - GPUI 上下文。
     /// 返回：无。
-    pub(super) fn retry_fonts(&mut self, path: &[Segment], cx: &mut Context<Self>) {
-        let key = path_id(path);
-        self.fonts_attempted.remove(&key);
-        self.font_errors.remove(&key);
+    pub(super) fn retry_fonts(&mut self, source: &(String, String), cx: &mut Context<Self>) {
+        self.fonts_attempted.remove(source);
+        self.font_errors.remove(source);
         cx.notify();
     }
 
     /// 字体是否加载失败。
-    /// 参数：path - 字段路径。
+    /// 参数：source - 字体来源 `(component_id, action)`。
     /// 返回：失败时为 true。
-    pub(super) fn font_failed(&self, path: &[Segment]) -> bool {
-        self.font_errors.contains(&path_id(path))
+    pub(super) fn font_failed(&self, source: &(String, String)) -> bool {
+        self.font_errors.contains(source)
     }
 
     /// 字体列表是否已加载。
-    /// 参数：path - 字段路径。
+    /// 参数：source - 字体来源 `(component_id, action)`。
     /// 返回：已加载时为 true。
-    pub(super) fn fonts_loaded(&self, path: &[Segment]) -> bool {
-        self.fonts.contains_key(&path_id(path))
+    pub(super) fn fonts_loaded(&self, source: &(String, String)) -> bool {
+        self.fonts.contains_key(source)
     }
 
     /// 取或创建字体下拉选择器。
-    /// 参数：path - 字段路径；current - 当前值；read_only - 是否只读。
+    /// 参数：path - 字段路径；source - 字体来源 `(component_id, action)`；current - 当前值；
+    ///       read_only - 是否只读；window/cx - GPUI 上下文。
     /// 返回：选择器实体。
     pub(super) fn font_select(
         &mut self,
         path: &[Segment],
+        source: &(String, String),
         current: &str,
         read_only: bool,
         window: &mut Window,
@@ -1823,7 +1829,7 @@ impl SettingsView {
         if let Some(state) = self.font_selects.get(&key) {
             return state.clone();
         }
-        let mut items = self.fonts.get(&key).cloned().unwrap_or_default();
+        let mut items = self.fonts.get(source).cloned().unwrap_or_default();
         if !current.is_empty() && !items.iter().any(|font| font == current) {
             items.push(current.to_string());
         }
@@ -3202,5 +3208,46 @@ fn text_kind(schema: &SchemaNode) -> TextKind {
         SchemaKind::Number { .. } => TextKind::Number,
         SchemaKind::Integer { .. } => TextKind::Integer,
         _ => TextKind::Text,
+    }
+}
+
+/// 生成字体列表来源键 `(component_id, action)`，让同来源字段共享一次字体枚举请求。
+/// 参数：component - 字段显式声明的动作所属组件；selected_component - 当前选中的设置组件；action - 动作名。
+/// 返回：稳定的 `(component_id, action)` 去重键。
+fn font_source_key(
+    component: Option<&str>,
+    selected_component: Option<&str>,
+    action: &str,
+) -> (String, String) {
+    let component_id = component
+        .or(selected_component)
+        .unwrap_or_default()
+        .to_string();
+    (component_id, action.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::font_source_key;
+
+    /// 同组件多个字体字段未显式指定组件时应落到同一个来源键，避免重复枚举系统字体。
+    #[test]
+    fn font_source_key_deduplicates_fields_sharing_component_action() {
+        let search_bar = font_source_key(None, Some("appearance-config"), "list_fonts");
+        let result_item = font_source_key(None, Some("appearance-config"), "list_fonts");
+        let explicit_same = font_source_key(
+            Some("appearance-config"),
+            Some("appearance-config"),
+            "list_fonts",
+        );
+        let other_component = font_source_key(
+            Some("plugin-theme"),
+            Some("appearance-config"),
+            "list_fonts",
+        );
+
+        assert_eq!(search_bar, result_item);
+        assert_eq!(search_bar, explicit_same);
+        assert_ne!(search_bar, other_component);
     }
 }

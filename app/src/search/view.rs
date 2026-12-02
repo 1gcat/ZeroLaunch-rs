@@ -658,11 +658,8 @@ impl SearchView {
         let mods = event.keystroke.modifiers;
 
         if mods.control && key == "," {
-            let host = self.host.clone();
-            runtime::spawn(async move {
-                host.hide_main_window();
-                host.show_settings_window();
-            });
+            self.host.hide_main_window();
+            self.host.show_settings_window();
             cx.stop_propagation();
             return;
         }
