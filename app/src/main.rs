@@ -11,19 +11,19 @@ mod platform;
 mod search;
 mod settings;
 mod shell;
+mod theme;
 mod tray;
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{
-    point, px, rgb, size, App, AppContext as _, Bounds, TitlebarOptions,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions,
+    point, px, size, App, AppContext as _, Bounds, TitlebarOptions, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowKind, WindowOptions,
 };
 use zerolaunch_platform_windows::{
-    acquire_single_instance, exe_dir, windows_platform_services, ComGuard, SingleInstanceStatus,
-    WindowsPathResolver,
+    acquire_single_instance, exe_dir, start_system_theme_monitor, windows_platform_services,
+    ComGuard, SingleInstanceStatus, WindowsPathResolver,
 };
 use zerolaunch_plugin_api::services::path::path_resolver::PathResolver;
 use zerolaunch_plugin_api::services::path::KnownPath;
@@ -47,7 +47,6 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
-            apply_legacy_theme(cx);
 
             let path_resolver = Arc::new(WindowsPathResolver::new());
             let log_dir = path_resolver
@@ -87,6 +86,13 @@ fn main() {
             }
 
             init_kernel(&state, path_resolver);
+            theme::apply_global_theme(&state, &host, cx);
+            let host_for_theme = host.clone();
+            if let Err(error) = start_system_theme_monitor(move |_system_theme| {
+                host_for_theme.notify_system_theme_changed();
+            }) {
+                tracing::warn!("启动系统主题监听器失败: {error}");
+            }
             host.set_i18n(state.get_i18n_manager());
             let tray_icon = exe_dir()
                 .map(|dir| dir.join("icons").join("icon.ico"))
@@ -111,75 +117,6 @@ fn main() {
             );
             open_settings_window(cx, state, host, plugin_ui);
         });
-}
-
-/// 应用旧版浅色主题的语义色与尺寸。
-///
-/// 参数：cx - GPUI 应用上下文。
-/// 返回：无；同步更新组件主题与基础滚动条投影。
-fn apply_legacy_theme(cx: &mut App) {
-    Theme::change(ThemeMode::Light, None, cx);
-    Theme::update(cx, |theme| {
-        theme.font_size = px(14.);
-        theme.radius = px(6.);
-        theme.radius_lg = px(10.);
-        theme.window_radius = px(12.);
-        theme.shadow = false;
-
-        theme.colors.background = rgb(0xffffff).into();
-        theme.colors.foreground = rgb(0x1a1a1a).into();
-        theme.colors.border = rgb(0xe5e5e5).into();
-        theme.colors.input = rgb(0xe5e5e5).into();
-        theme.colors.muted = rgb(0xf5f5f5).into();
-        theme.colors.muted_foreground = rgb(0x666666).into();
-        theme.colors.secondary = rgb(0xf5f5f5).into();
-        theme.colors.secondary_foreground = rgb(0x1a1a1a).into();
-        theme.colors.primary = rgb(0x18a058).into();
-        theme.colors.primary_hover = rgb(0x36ad6a).into();
-        theme.colors.primary_active = rgb(0x0c7a43).into();
-        theme.colors.primary_foreground = rgb(0xffffff).into();
-        theme.colors.button = rgb(0xf5f5f5).into();
-        theme.colors.button_hover = rgb(0xebebeb).into();
-        theme.colors.button_active = rgb(0xe0e0e0).into();
-        theme.colors.button_foreground = rgb(0x1a1a1a).into();
-        theme.colors.button_primary = rgb(0x18a058).into();
-        theme.colors.button_primary_hover = rgb(0x36ad6a).into();
-        theme.colors.button_primary_active = rgb(0x0c7a43).into();
-        theme.colors.button_primary_foreground = rgb(0xffffff).into();
-        theme.colors.button_secondary = rgb(0xffffff).into();
-        theme.colors.button_secondary_hover = rgb(0xf5f5f5).into();
-        theme.colors.button_secondary_active = rgb(0xe8e8e8).into();
-        theme.colors.button_secondary_foreground = rgb(0x1a1a1a).into();
-        theme.colors.accent = rgb(0xf5f5f5).into();
-        theme.colors.accent_foreground = rgb(0x1a1a1a).into();
-        theme.colors.list = rgb(0xffffff).into();
-        theme.colors.list_hover = rgb(0xf5f5f5).into();
-        theme.colors.list_active = rgb(0xf5f5f5).into();
-        theme.colors.list_active_border = rgb(0xe5e5e5).into();
-        theme.colors.list_even = rgb(0xffffff).into();
-        theme.colors.sidebar = rgb(0xffffff).into();
-        theme.colors.sidebar_foreground = rgb(0x1a1a1a).into();
-        theme.colors.sidebar_accent = rgb(0xe8f5ed).into();
-        theme.colors.sidebar_accent_foreground = rgb(0x18a058).into();
-        theme.colors.sidebar_border = rgb(0xe5e5e5).into();
-        theme.colors.tab_bar = rgb(0xffffff).into();
-        theme.colors.tab = rgb(0xffffff).into();
-        theme.colors.tab_active = rgb(0xffffff).into();
-        theme.colors.tab_foreground = rgb(0x1a1a1a).into();
-        theme.colors.tab_active_foreground = rgb(0x18a058).into();
-        theme.colors.ring = rgb(0x18a058).into();
-        theme.colors.caret = rgb(0x18a058).into();
-        theme.colors.switch = rgb(0x18a058).into();
-        theme.colors.switch_thumb = rgb(0xffffff).into();
-        theme.colors.selection = rgb(0xe8f5ed).into();
-        theme.colors.scrollbar = rgb(0xffffff).into();
-        theme.colors.scrollbar_thumb = rgb(0xe0e0e0).into();
-        theme.colors.scrollbar_thumb_hover = rgb(0xc0c0c0).into();
-        theme.colors.popover = rgb(0xffffff).into();
-        theme.colors.popover_foreground = rgb(0x1a1a1a).into();
-        theme.colors.group_box = rgb(0xffffff).into();
-        theme.colors.group_box_foreground = rgb(0x1a1a1a).into();
-    });
 }
 
 /// 初始化内核（配置、插件、CLI 与热键）。
