@@ -149,10 +149,8 @@ impl GpuiHost {
     pub fn attach(&self, hwnd: isize, visible: bool) {
         self.hwnd.store(hwnd, Ordering::Release);
         self.visible.store(visible, Ordering::Release);
-        let dark = self.dark_mode.load(Ordering::Acquire);
         self.run_on_foreground(move || {
             platform::configure_launcher(hwnd);
-            platform::set_window_dark_mode(hwnd, dark);
             platform::center_window_on_active_monitor(hwnd);
         });
     }
@@ -182,17 +180,15 @@ impl GpuiHost {
         self.publish(HostEvent::SystemThemeChanged);
     }
 
-    /// 异步同步搜索窗与设置窗的 Win32 DWM 深色模式属性。
+    /// 异步同步设置窗的 Win32 DWM 深色模式属性（搜索窗已禁用 DWM 非客户区渲染）。
     /// 参数：dark - 当前是否处于深色模式。
     /// 返回：无；所有 Win32 调用均投递至前景队列以避免 WndProc 重入。
     pub fn sync_window_dark_mode(&self, dark: bool) {
         self.dark_mode.store(dark, Ordering::Release);
-        let main_hwnd = self.hwnd.clone();
         let settings_hwnd = self.settings_hwnd.clone();
         let dark_state = self.dark_mode.clone();
         self.run_on_foreground(move || {
             let is_dark = dark_state.load(Ordering::Acquire);
-            platform::set_window_dark_mode(main_hwnd.load(Ordering::Acquire), is_dark);
             platform::set_window_dark_mode(settings_hwnd.load(Ordering::Acquire), is_dark);
         });
     }

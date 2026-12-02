@@ -6,16 +6,20 @@
 use std::ffi::c_void;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::core::BOOL;
+use windows::core::{BOOL, PCSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DWM_WINDOW_CORNER_PREFERENCE,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR,
+    DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMNCRENDERINGPOLICY,
+    DWM_WINDOW_CORNER_PREFERENCE,
 };
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR,
     MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
 };
+use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, SetForegroundWindow,
@@ -36,7 +40,8 @@ pub fn window_hwnd(window: &gpui_kit::Window) -> Option<isize> {
     }
 }
 
-/// 把窗口配置为启动器形态：置顶、跳过任务栏、保留无边框样式。
+/// 把窗口配置为启动器形态：置顶、跳过任务栏、关闭 DWM 矩形合成层/边框/阴影，
+/// 仅由 DirectComposition 按 G2 连续圆角做逐像素透明合成。
 /// 参数：hwnd - 顶层窗口句柄。
 /// 返回：无；Win32 调用失败只记录日志。
 pub fn configure_launcher(hwnd: isize) {
@@ -48,7 +53,26 @@ pub fn configure_launcher(hwnd: isize) {
         let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
         let style = style | WS_EX_TOPMOST.0 as isize | WS_EX_TOOLWINDOW.0 as isize;
         SetWindowLongPtrW(window, GWL_EXSTYLE, style);
-        // 禁用 Windows 11 DWM 默认圆角裁切，由 GPUI 透明层按 G2 连续圆角精确绘制轮廓。
+
+        // 撤销 gpui-pre-windows 为 Transparent 设置的 ACCENT_ENABLE_TRANSPARENTGRADIENT，
+        // 避免 Windows 11 在 DirectComposition 透明窗外围叠画矩形透明玻璃框。
+        disable_window_composition_accent(window);
+
+        // 彻底关闭 DWM 非客户区边框、默认圆角裁切与矩形阴影，确保四个圆角外部完全不可见。
+        let ncrp = DWMNCRP_DISABLED;
+        let _ = DwmSetWindowAttribute(
+            window,
+            DWMWA_NCRENDERING_POLICY,
+            (&ncrp as *const DWMNCRENDERINGPOLICY) as *const c_void,
+            std::mem::size_of::<DWMNCRENDERINGPOLICY>() as u32,
+        );
+        let no_border = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            window,
+            DWMWA_BORDER_COLOR,
+            (&no_border as *const u32) as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
         let no_round = DWMWCP_DONOTROUND;
         let _ = DwmSetWindowAttribute(
             window,
@@ -56,6 +80,14 @@ pub fn configure_launcher(hwnd: isize) {
             (&no_round as *const DWM_WINDOW_CORNER_PREFERENCE) as *const c_void,
             std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
         );
+        let zero_margins = MARGINS {
+            cxLeftWidth: 0,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            cyBottomHeight: 0,
+        };
+        let _ = DwmExtendFrameIntoClientArea(window, &zero_margins);
+
         let _ = SetWindowPos(
             window,
             Some(HWND_TOPMOST),
@@ -66,6 +98,48 @@ pub fn configure_launcher(hwnd: isize) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
     }
+}
+
+/// 关闭 `SetWindowCompositionAttribute` 的 `WCA_ACCENT_POLICY`（设为 `ACCENT_DISABLED = 0`）。
+unsafe fn disable_window_composition_accent(hwnd: HWND) {
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        pv_data: *mut c_void,
+        cb_data: usize,
+    }
+    type SetWindowCompositionAttributeFn =
+        unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
+
+    let Ok(user32) = GetModuleHandleA(PCSTR::from_raw(c"user32.dll".as_ptr().cast())) else {
+        return;
+    };
+    let Some(proc) = GetProcAddress(
+        user32,
+        PCSTR::from_raw(c"SetWindowCompositionAttribute".as_ptr().cast()),
+    ) else {
+        return;
+    };
+    let set_wca: SetWindowCompositionAttributeFn = std::mem::transmute(proc);
+    let mut policy = AccentPolicy {
+        accent_state: 0, // ACCENT_DISABLED
+        accent_flags: 0,
+        gradient_color: 0,
+        animation_id: 0,
+    };
+    let mut data = WindowCompositionAttribData {
+        attrib: 19, // WCA_ACCENT_POLICY
+        pv_data: (&mut policy as *mut AccentPolicy).cast(),
+        cb_data: std::mem::size_of::<AccentPolicy>(),
+    };
+    let _ = set_wca(hwnd, &mut data);
 }
 
 /// 同步 Win32 窗口的 DWM 沉浸式深色模式属性（边框、阴影与原生标题栏）。
