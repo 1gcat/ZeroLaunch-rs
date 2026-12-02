@@ -72,6 +72,8 @@ pub enum HostEvent {
     },
     /// 检查器状态变化。
     InspectorStateUpdated,
+    /// Windows 系统深浅色主题变化。
+    SystemThemeChanged,
 }
 
 /// GPUI 宿主：窗口操作经 GPUI 前台执行器延迟到主线程执行，跨线程事件走广播通道。
@@ -90,6 +92,8 @@ pub struct GpuiHost {
     settings_title: Mutex<Option<String>>,
     /// 最近一次显示的可见状态。
     visible: Arc<AtomicBool>,
+    /// 当前是否处于深色模式（新窗口绑定时自动同步 DWM 深色属性）。
+    dark_mode: Arc<AtomicBool>,
     /// 系统托盘；初始化前或图标创建失败时为 None。
     tray: Mutex<Option<Tray>>,
     /// 托盘图标路径；托盘按需重建时复用。
@@ -119,6 +123,7 @@ impl GpuiHost {
             settings_hwnd: Arc::new(AtomicIsize::new(0)),
             settings_title: Mutex::new(None),
             visible: Arc::new(AtomicBool::new(false)),
+            dark_mode: Arc::new(AtomicBool::new(false)),
             tray: Mutex::new(None),
             tray_icon: Mutex::new(String::new()),
             game_mode: AtomicBool::new(false),
@@ -144,7 +149,11 @@ impl GpuiHost {
     pub fn attach(&self, hwnd: isize, visible: bool) {
         self.hwnd.store(hwnd, Ordering::Release);
         self.visible.store(visible, Ordering::Release);
-        self.run_on_foreground(move || platform::configure_launcher(hwnd));
+        let dark = self.dark_mode.load(Ordering::Acquire);
+        self.run_on_foreground(move || {
+            platform::configure_launcher(hwnd);
+            platform::set_window_dark_mode(hwnd, dark);
+        });
     }
 
     /// 绑定设置窗口句柄。
@@ -157,9 +166,33 @@ impl GpuiHost {
             .lock()
             .expect("settings title lock poisoned")
             .clone();
-        if let Some(title) = title {
-            self.run_on_foreground(move || platform::set_window_title(hwnd, &title));
-        }
+        let dark = self.dark_mode.load(Ordering::Acquire);
+        self.run_on_foreground(move || {
+            platform::set_window_dark_mode(hwnd, dark);
+            if let Some(title) = title {
+                platform::set_window_title(hwnd, &title);
+            }
+        });
+    }
+
+    /// 广播系统深浅色主题变化事件。
+    pub fn notify_system_theme_changed(&self) {
+        self.publish(HostEvent::SystemThemeChanged);
+    }
+
+    /// 异步同步搜索窗与设置窗的 Win32 DWM 深色模式属性。
+    /// 参数：dark - 当前是否处于深色模式。
+    /// 返回：无；所有 Win32 调用均投递至前景队列以避免 WndProc 重入。
+    pub fn sync_window_dark_mode(&self, dark: bool) {
+        self.dark_mode.store(dark, Ordering::Release);
+        let main_hwnd = self.hwnd.clone();
+        let settings_hwnd = self.settings_hwnd.clone();
+        let dark_state = self.dark_mode.clone();
+        self.run_on_foreground(move || {
+            let is_dark = dark_state.load(Ordering::Acquire);
+            platform::set_window_dark_mode(main_hwnd.load(Ordering::Acquire), is_dark);
+            platform::set_window_dark_mode(settings_hwnd.load(Ordering::Acquire), is_dark);
+        });
     }
 
     /// 读取搜索主窗口所在显示器。
@@ -686,5 +719,41 @@ mod tests {
             !matches!(events.try_recv(), Ok(HostEvent::MainWindowShown)),
             "已被后续 hide 取消的 show 不应再广播 MainWindowShown"
         );
+    }
+
+    /// 主题变更通知应通过广播通道送达，且 DWM 深色模式同步必须异步投递避免 WndProc 重入。
+    #[test]
+    fn sync_window_dark_mode_queues_on_foreground_and_broadcasts_theme_event() {
+        let dispatcher = QueueDispatcher::new();
+        let foreground = ForegroundExecutor::new(dispatcher.clone()).to_send();
+        let (command_tx, _command_rx) = mpsc::unbounded_channel();
+        let host = GpuiHost::new(command_tx, foreground);
+        let mut events = host.subscribe();
+
+        host.notify_system_theme_changed();
+        assert!(matches!(
+            events.try_recv(),
+            Ok(HostEvent::SystemThemeChanged)
+        ));
+
+        let probe = Box::new(ProbeWindowState {
+            app: RefCell::new(()),
+            borrow_conflicts: AtomicUsize::new(0),
+            clean_messages: AtomicUsize::new(0),
+        });
+        let hwnd = create_probe_window(&probe);
+        host.attach_settings(hwnd.0 as isize);
+        {
+            let _app_borrow = probe.app.borrow_mut();
+            host.sync_window_dark_mode(true);
+        }
+        assert_eq!(probe.borrow_conflicts.load(Ordering::Relaxed), 0);
+        dispatcher.drain_main_thread();
+        assert_eq!(probe.borrow_conflicts.load(Ordering::Relaxed), 0);
+
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            let _ = DestroyWindow(hwnd);
+        }
     }
 }

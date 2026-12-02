@@ -3,9 +3,12 @@
 //! GPUI 只提供窗口内容与激活事件，不暴露显示/隐藏、置顶与跳过任务栏；
 //! 这些启动器窗口语义在本模块集中实现，Host 与视图只调用这里的薄封装。
 
+use std::ffi::c_void;
+
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR,
     MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
@@ -50,6 +53,24 @@ pub fn configure_launcher(hwnd: isize) {
             0,
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+/// 同步 Win32 窗口的 DWM 沉浸式深色模式属性（边框、阴影与原生标题栏）。
+/// 参数：hwnd - 顶层窗口句柄；dark - 是否启用深色。
+/// 返回：无；句柄无效或旧版 Windows 不支持时忽略。
+pub fn set_window_dark_mode(hwnd: isize, dark: bool) {
+    if hwnd == 0 {
+        return;
+    }
+    let value = BOOL::from(dark);
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&value as *const BOOL) as *const c_void,
+            std::mem::size_of::<BOOL>() as u32,
         );
     }
 }

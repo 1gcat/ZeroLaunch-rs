@@ -12,8 +12,8 @@ name = "zerolaunch-gpui"
 path = "src/main.rs"
 
 [dependencies]
-gpui-kit = "0.9.1"
-gpui-shell = { version = "0.9.1", default-features = false, features = ["quickjs"] }
+gpui-kit = "0.12.0"
+gpui-shell = { version = "0.12.0", default-features = false, features = ["gpui-pre", "quickjs"] }
 zerolaunch-rs = { path = "../crates/zerolaunch-rs" }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -28,6 +28,7 @@ winreg = { workspace = true }
 raw-window-handle = "0.6"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_UI_HiDpi",
     "Win32_UI_WindowsAndMessaging",

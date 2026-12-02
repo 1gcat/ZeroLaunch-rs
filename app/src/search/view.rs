@@ -1350,7 +1350,7 @@ impl SearchView {
                     self.confirm_panel_action(action_id, window, cx);
                 }
             }
-            HostEvent::InspectorStateUpdated => {}
+            HostEvent::InspectorStateUpdated | HostEvent::SystemThemeChanged => {}
         }
     }
 
