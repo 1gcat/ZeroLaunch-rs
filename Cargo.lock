@@ -2487,12 +2487,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "downcast"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3098,15 +3092,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "fragile"
-version = "2.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
-dependencies = [
- "futures-core",
 ]
 
 [[package]]
@@ -6193,32 +6178,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mockall"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a6ceddfe3ce334925e96bf420fdb2dcee5bed6c632a168ece622676dadeaf8a"
-dependencies = [
- "cfg-if",
- "downcast",
- "fragile",
- "mockall_derive",
- "predicates",
- "predicates-tree",
-]
-
-[[package]]
-name = "mockall_derive"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cfe16fbe8a314aeec0b861ac24e60b1e123e97634bab045475b9d6a18416fd8"
-dependencies = [
- "cfg-if",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7688,32 +7647,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
-name = "predicates"
-version = "3.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ada8f2932f28a27ee7b70dd6c1c39ea0675c55a36879ab92f3a715eaa1e63cfe"
-dependencies = [
- "anstyle",
- "predicates-core",
-]
-
-[[package]]
-name = "predicates-core"
-version = "1.0.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cad38746f3166b4031b1a0d39ad9f954dd291e7854fcc0eed52ee41a0b50d144"
-
-[[package]]
-name = "predicates-tree"
-version = "1.0.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0de1b847b39c8131db0467e9df1ff60e6d0562ab8e9a16e568ad0fdb372e2f2"
-dependencies = [
- "predicates-core",
- "termtree",
-]
-
-[[package]]
 name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8456,7 +8389,7 @@ dependencies = [
  "tokio-native-tls",
  "tokio-util",
  "tower",
- "tower-http 0.6.11",
+ "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -8502,7 +8435,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tower",
- "tower-http 0.6.11",
+ "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -9978,12 +9911,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "termtree"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
-
-[[package]]
 name = "textwrap"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10084,15 +10011,6 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
-]
-
-[[package]]
-name = "timer"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31d42176308937165701f50638db1c31586f183f1aab416268216577aec7306b"
-dependencies = [
- "chrono",
 ]
 
 [[package]]
@@ -10388,23 +10306,6 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "url",
-]
-
-[[package]]
-name = "tower-http"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c"
-dependencies = [
- "bitflags 2.13.1",
- "bytes",
- "http",
- "http-body",
- "percent-encoding",
- "pin-project-lite",
- "tower-layer",
- "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -12556,7 +12457,6 @@ dependencies = [
  "anyhow",
  "arboard",
  "async-trait",
- "backtrace",
  "base64 0.23.1",
  "dashmap",
  "dirs 7.0.0",
@@ -12598,14 +12498,12 @@ dependencies = [
  "dashmap",
  "image",
  "kmeans_colors",
- "mockall",
  "once_cell",
  "palette",
  "parking_lot",
  "rand 0.10.2",
  "rayon",
  "regex",
- "reqwest 0.13.4",
  "resvg 0.48.1",
  "serde",
  "serde_json",
@@ -12613,10 +12511,8 @@ dependencies = [
  "thiserror 2.0.20",
  "tiny-skia",
  "tokio",
- "tokio-util",
  "tracing",
  "usvg 0.48.1",
- "walkdir",
 ]
 
 [[package]]
@@ -12627,7 +12523,6 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "dashmap",
- "futures",
  "notify 8.2.0",
  "once_cell",
  "parking_lot",
@@ -12695,11 +12590,9 @@ dependencies = [
  "globset",
  "http",
  "image",
- "ini",
  "inventory",
  "kmeans_colors",
  "lazy_static",
- "lnk",
  "lru",
  "notify 8.2.0",
  "ollama-rs",
@@ -12711,7 +12604,6 @@ dependencies = [
  "regex",
  "reqwest 0.13.4",
  "resvg 0.48.1",
- "scraper",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -12719,23 +12611,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "time",
- "timer",
  "tiny-skia",
  "tokio",
  "tokio-util",
  "toml 1.1.5+spec-1.1.0",
  "tower",
- "tower-http 0.7.1",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "uiautomation",
  "url",
  "usvg 0.48.1",
  "uuid",
  "walkdir",
- "whoami",
- "widestring",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "winreg 0.56.0",

@@ -46,6 +46,8 @@ pub struct Metrics {
     pub search_bar_height: f32,
     /// 搜索栏字号。
     pub search_bar_font_size: f32,
+    /// 搜索栏输入行高（与光标高度 0.85x 精确匹配并垂直居中）。
+    pub search_bar_line_height: f32,
     /// 搜索栏字体（空字符串表示跟随系统）。
     pub search_bar_font_family: String,
     /// 单条候选高度。
@@ -80,9 +82,17 @@ pub struct Metrics {
     pub bg_image_dark: String,
 }
 
-/// 将 `search_bar_height * search_bar_font_ratio` 折算为 GPUI 清晰字号并钳位到 `[15, 32]`。
+/// 将 `search_bar_height * search_bar_font_ratio` 折算为 GPUI 清晰字号（步进 0.5px）并钳位到 `[14, 26]`。
 pub(super) fn compute_search_bar_font_size(height: f64, ratio: f64) -> f32 {
-    ((height * ratio * 0.55) as f32).clamp(15.0, 32.0)
+    let raw = ((height * ratio * 0.56) as f32).clamp(14.0, 26.0);
+    (raw * 2.0).round() * 0.5
+}
+
+/// 计算单行搜索输入框行高，确保字体与 `0.85 * line_height` 光标和谐居中且不被裁切。
+pub(super) fn compute_search_bar_line_height(font_size: f32, search_bar_height: f32) -> f32 {
+    let ideal = (font_size * 1.35).round();
+    let max_h = (search_bar_height - 10.0).max(font_size + 2.0);
+    ideal.clamp(font_size + 4.0, max_h)
 }
 
 /// 将 `bg_size` 配置值映射为 GPUI `ObjectFit`。
@@ -151,13 +161,13 @@ impl Metrics {
     /// 参数：config - 配置管理器。
     /// 返回：视图使用的固定尺寸快照。
     pub fn from_config(config: &ConfigManager) -> Self {
-        let width = metric(config, "appearance-config", "window_width", 800.0).clamp(400.0, 1200.0);
+        let width = metric(config, "appearance-config", "window_width", 680.0).clamp(400.0, 1200.0);
         let search_bar_height =
-            metric(config, "appearance-config", "search_bar_height", 72.0).clamp(40.0, 120.0);
+            metric(config, "appearance-config", "search_bar_height", 58.0).clamp(40.0, 120.0);
         let search_bar_font_ratio =
             metric(config, "appearance-config", "search_bar_font_ratio", 0.56).clamp(0.3, 0.8);
         let item_height =
-            metric(config, "appearance-config", "result_item_height", 54.0).clamp(36.0, 80.0);
+            metric(config, "appearance-config", "result_item_height", 48.0).clamp(36.0, 80.0);
         let max_visible = metric(config, "appearance-config", "max_visible_results", 8.0)
             .clamp(3.0, 20.0) as usize;
         let show_subtitle = config
@@ -165,13 +175,13 @@ impl Metrics {
             .and_then(|value| value.as_bool())
             .unwrap_or(true);
         let footer_height =
-            metric(config, "appearance-config", "footer_height", 48.0).clamp(0.0, 60.0);
+            metric(config, "appearance-config", "footer_height", 36.0).clamp(0.0, 60.0);
         let footer_font_ratio =
-            metric(config, "appearance-config", "footer_font_ratio", 0.25).clamp(0.15, 0.35);
+            metric(config, "appearance-config", "footer_font_ratio", 0.32).clamp(0.15, 0.35);
         let icon_ratio =
-            metric(config, "appearance-config", "result_item_icon_ratio", 0.72).clamp(0.3, 0.9);
+            metric(config, "appearance-config", "result_item_icon_ratio", 0.58).clamp(0.3, 0.9);
         let title_ratio =
-            metric(config, "appearance-config", "result_item_font_ratio", 0.30).clamp(0.2, 0.5);
+            metric(config, "appearance-config", "result_item_font_ratio", 0.29).clamp(0.2, 0.5);
         let subtitle_ratio = metric(
             config,
             "appearance-config",
@@ -180,18 +190,21 @@ impl Metrics {
         )
         .clamp(0.15, 0.4);
         let corner_radius =
-            metric(config, "appearance-config", "window_corner_radius", 8.0).clamp(0.0, 24.0);
+            metric(config, "appearance-config", "window_corner_radius", 12.0).clamp(0.0, 24.0);
         let bg_size = string_setting(config, "appearance-config", "bg_size")
             .unwrap_or_else(|| "cover".to_string());
         let bg_opacity =
             metric(config, "appearance-config", "bg_opacity", 1.0).clamp(0.0, 1.0) as f32;
+        let search_bar_font_size =
+            compute_search_bar_font_size(search_bar_height, search_bar_font_ratio);
+        let search_bar_line_height =
+            compute_search_bar_line_height(search_bar_font_size, search_bar_height as f32);
+        let icon_max = (item_height as f32 - 14.0).max(16.0);
         Self {
             width: width as f32,
             search_bar_height: search_bar_height as f32,
-            search_bar_font_size: compute_search_bar_font_size(
-                search_bar_height,
-                search_bar_font_ratio,
-            ),
+            search_bar_font_size,
+            search_bar_line_height,
             search_bar_font_family: string_setting(
                 config,
                 "appearance-config",
@@ -202,13 +215,15 @@ impl Metrics {
             max_visible_results: max_visible,
             show_subtitle,
             footer_height: footer_height as f32,
-            footer_font_size: ((footer_height * footer_font_ratio) as f32).clamp(10.5, 14.0),
+            footer_font_size: ((footer_height * footer_font_ratio) as f32).clamp(10.5, 13.0),
             footer_font_family: string_setting(config, "appearance-config", "footer_font_family")
                 .unwrap_or_default(),
-            icon_size: (item_height * icon_ratio) as f32,
+            icon_size: ((item_height * icon_ratio) as f32)
+                .round()
+                .clamp(16.0, icon_max),
             corner_radius: corner_radius as f32,
-            title_size: (item_height * title_ratio) as f32,
-            subtitle_size: (item_height * subtitle_ratio) as f32,
+            title_size: ((item_height * title_ratio) as f32).clamp(12.0, 18.0),
+            subtitle_size: ((item_height * subtitle_ratio) as f32).clamp(10.5, 14.0),
             result_item_font_family: string_setting(
                 config,
                 "appearance-config",
@@ -1134,7 +1149,7 @@ impl SearchView {
     }
 
     /// 聚焦主输入框。
-    fn focus_input(&self, window: &mut Window, cx: &mut App) {
+    pub(super) fn focus_input(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx).clone();
         window.focus(&handle, cx);
     }
@@ -1576,6 +1591,23 @@ impl SearchView {
             && !self.home_enabled
     }
 
+    /// 当前是否应渲染底栏（与 G2 底部色带共享唯一判定）。
+    pub(super) fn should_show_footer(&self) -> bool {
+        self.mode == Mode::Search
+            && self.exclude.is_none()
+            && self.metrics.footer_height > 0.0
+            && !(self.query.is_empty() && !self.home_enabled && self.results.is_empty())
+    }
+
+    /// 是否启用了窗口拖拽定位模式。
+    pub(super) fn drag_window_enabled(&self) -> bool {
+        bool_setting(
+            &self.state.get_config_manager(),
+            "window-behavior-config",
+            "is_enable_drag_window",
+        )
+    }
+
     /// 按内容计算窗口高度并下发尺寸。
     pub(super) fn resize(&mut self, window: &mut Window) {
         let param_fields = self
@@ -1837,18 +1869,22 @@ mod tests {
     fn metrics_computes_clamped_search_font_and_bg_fit() {
         let config = ConfigManager::new(std::path::PathBuf::new());
         let metrics = Metrics::from_config(&config);
-        assert!(
-            (21.5..=23.0).contains(&metrics.search_bar_font_size),
-            "expected ~22.176px, got {}",
-            metrics.search_bar_font_size
-        );
+        assert_eq!(metrics.width, 680.0);
+        assert_eq!(metrics.search_bar_height, 58.0);
+        assert_eq!(metrics.search_bar_font_size, 18.0);
+        assert_eq!(metrics.search_bar_line_height, 24.0);
+        assert_eq!(metrics.item_height, 48.0);
+        assert_eq!(metrics.icon_size, 28.0);
+        assert_eq!(metrics.footer_height, 36.0);
         assert!(metrics.show_subtitle);
-        assert_eq!(metrics.corner_radius, 8.0);
+        assert_eq!(metrics.corner_radius, 12.0);
         assert!(matches!(parse_bg_fit("cover"), ObjectFit::Cover));
         assert!(matches!(parse_bg_fit("contain"), ObjectFit::Contain));
         assert!(matches!(parse_bg_fit("auto"), ObjectFit::None));
-        assert_eq!(compute_search_bar_font_size(40.0, 0.3), 15.0);
-        assert_eq!(compute_search_bar_font_size(120.0, 0.8), 32.0);
+        assert_eq!(compute_search_bar_font_size(40.0, 0.3), 14.0);
+        assert_eq!(compute_search_bar_font_size(120.0, 0.8), 26.0);
+        assert_eq!(compute_search_bar_line_height(18.0, 58.0), 24.0);
+        assert_eq!(compute_search_bar_line_height(26.0, 40.0), 30.0);
     }
 
     #[test]

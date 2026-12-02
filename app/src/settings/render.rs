@@ -3,6 +3,7 @@
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -137,13 +138,13 @@ impl SettingsView {
                     }),
             )
             .child(
-                div()
-                    .id("settings-sidebar-scroll")
+                v_flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .px(px(8.0))
                     .py(px(4.0))
+                    .overflow_y_scrollbar()
+                    .id("settings-sidebar-scroll")
                     .child(self.render_categories(cx)),
             )
             .child(self.render_theme_switcher(cx))
@@ -300,31 +301,54 @@ impl SettingsView {
                 .component_schema()
                 .is_some_and(|schema| !schema::is_immediate(&schema.contribution));
 
+        let scroll_key = match self.page() {
+            Page::Component => format!(
+                "component-{}",
+                self.selected_component().unwrap_or("none")
+            ),
+            Page::Plugins => "plugins".to_string(),
+            Page::PluginSettings => "plugin-settings".to_string(),
+            Page::Market => "market".to_string(),
+            Page::About => "about".to_string(),
+            Page::Assistant => "assistant".to_string(),
+            Page::Debug => "debug".to_string(),
+        };
+        let page_body = match self.page() {
+            Page::Component if pipeline => self.render_pipeline(window, cx),
+            Page::Component => self.render_component_page(window, cx),
+            Page::Plugins => self.render_plugins(cx),
+            Page::PluginSettings => self.render_plugin_settings(cx),
+            Page::Market => self.render_market(cx),
+            Page::About => self.render_about(cx),
+            Page::Assistant => self.render_assistant(cx),
+            Page::Debug => self.render_debug(cx),
+        };
+        let body_container: AnyElement = if full_height_page {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_hidden()
+                .child(page_body)
+                .into_any_element()
+        } else {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .id(format!("settings-page-scroll-{scroll_key}"))
+                .child(page_body)
+                .into_any_element()
+        };
+
         v_flex()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .h_full()
             .bg(cx.theme().background)
-            .child(
-                v_flex()
-                    .id("settings-page-scroll")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(full_height_page, |this| this.overflow_hidden())
-                    .when(!full_height_page, |this| this.overflow_y_scroll())
-                    .child(match self.page() {
-                        Page::Component if pipeline => self.render_pipeline(window, cx),
-                        Page::Component => self.render_component_page(window, cx),
-                        Page::Plugins => self.render_plugins(cx),
-                        Page::PluginSettings => self.render_plugin_settings(cx),
-                        Page::Market => self.render_market(cx),
-                        Page::About => self.render_about(cx),
-                        Page::Assistant => self.render_assistant(cx),
-                        Page::Debug => self.render_debug(cx),
-                    }),
-            )
+            .child(body_container)
             .when(show_dirty_bar, |this| this.child(self.render_dirty_bar(cx)))
             .into_any_element()
     }
@@ -439,8 +463,11 @@ impl SettingsView {
             )
             .when(with_chrome, |this| {
                 this.child(
-                    Switch::new("settings-component-enabled")
-                        .checked(component.enabled)
+                    Switch::new(format!(
+                        "settings-component-enabled-{}",
+                        component.component_id
+                    ))
+                    .checked(component.enabled)
                         .small()
                         .on_click(cx.listener(|this, checked, _, cx| {
                             if *checked != this.component_info().is_some_and(|info| info.enabled) {
@@ -513,7 +540,7 @@ impl SettingsView {
         v_flex()
             .w_full()
             .max_w(px(820.0))
-            .min_h_0()
+            .flex_shrink_0()
             .px(if with_chrome { px(28.0) } else { px(20.0) })
             .pt(px(20.0))
             .pb(px(28.0))

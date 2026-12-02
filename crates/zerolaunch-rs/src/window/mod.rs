@@ -45,7 +45,7 @@ pub(crate) async fn prepare_window_position(
     let window_width = config_manager
         .get_component_setting("appearance-config", "window_width")
         .and_then(|v| v.as_f64())
-        .unwrap_or(800.0) as i32;
+        .unwrap_or(680.0) as i32;
 
     // 读取拖拽模式保存的位置
     let saved_position = if enable_drag {

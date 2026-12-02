@@ -36,6 +36,8 @@ impl WindowPositioner for WindowsWindowPositioner {
             });
         }
 
+        let primary = primary_monitor(&request.monitors);
+
         // Strategy 1: drag-window mode — use saved position if still valid
         if request.enable_drag_window {
             if let Some(saved) = request.saved_position {
@@ -46,7 +48,7 @@ impl WindowPositioner for WindowsWindowPositioner {
                 // fall through to default centering.
             }
             return Ok(calculate_centered_position(
-                &request.monitors[0],
+                primary,
                 request.window_width,
                 request.vertical_position_ratio,
             ));
@@ -54,8 +56,7 @@ impl WindowPositioner for WindowsWindowPositioner {
 
         // Strategy 2: follow-mouse — center on whichever monitor contains the cursor
         if request.follow_mouse {
-            let best =
-                get_best_monitor(&request.monitors).unwrap_or_else(|| request.monitors[0].clone());
+            let best = get_best_monitor(&request.monitors).unwrap_or_else(|| primary.clone());
             return Ok(calculate_centered_position(
                 &best,
                 request.window_width,
@@ -65,7 +66,7 @@ impl WindowPositioner for WindowsWindowPositioner {
 
         // Strategy 3: default — center on primary monitor
         Ok(calculate_centered_position(
-            &request.monitors[0],
+            primary,
             request.window_width,
             request.vertical_position_ratio,
         ))
@@ -144,6 +145,14 @@ fn is_position_valid(pos: &WindowPosition, monitors: &[MonitorInfo]) -> bool {
     })
 }
 
+/// Pick the primary monitor (containing origin `(0, 0)` on Windows), falling back to the first entry.
+fn primary_monitor(monitors: &[MonitorInfo]) -> &MonitorInfo {
+    monitors
+        .iter()
+        .find(|m| m.x == 0 && m.y == 0)
+        .unwrap_or(&monitors[0])
+}
+
 /// Center a window on the given monitor horizontally, positioned vertically by ratio.
 ///
 /// `window_width` is in logical pixels. It is converted to physical pixels
@@ -160,5 +169,67 @@ fn calculate_centered_position(
     WindowPosition {
         x: x.max(monitor.x),
         y: y.max(monitor.y),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn defaults_to_primary_monitor_even_when_secondary_is_first() {
+        let positioner = WindowsWindowPositioner::new();
+        let secondary = MonitorInfo {
+            x: -1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        };
+        let primary = MonitorInfo {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1440,
+            scale_factor: 1.25,
+        };
+        let pos = positioner
+            .compute_position(PositionRequest {
+                enable_drag_window: false,
+                saved_position: None,
+                follow_mouse: false,
+                vertical_position_ratio: 0.28,
+                window_width: 680,
+                monitors: vec![secondary, primary],
+            })
+            .await
+            .expect("computed position");
+        // phys_width = 680 * 1.25 = 850 -> (2560 - 850) / 2 = 855
+        assert_eq!(pos.x, 855);
+        assert_eq!(pos.y, (1440.0 * 0.28) as i32);
+    }
+
+    #[tokio::test]
+    async fn restores_valid_saved_position_when_drag_enabled() {
+        let positioner = WindowsWindowPositioner::new();
+        let primary = MonitorInfo {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        };
+        let pos = positioner
+            .compute_position(PositionRequest {
+                enable_drag_window: true,
+                saved_position: Some(WindowPosition { x: 420, y: 240 }),
+                follow_mouse: true,
+                vertical_position_ratio: 0.28,
+                window_width: 680,
+                monitors: vec![primary],
+            })
+            .await
+            .expect("restored position");
+        assert_eq!(pos, WindowPosition { x: 420, y: 240 });
     }
 }

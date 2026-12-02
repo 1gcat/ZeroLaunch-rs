@@ -297,7 +297,7 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
         theme.font_size = px(13.5);
         theme.radius = px(4.);
         theme.radius_lg = px(6.);
-        theme.window_radius = px(8.);
+        theme.window_radius = px(0.);
         theme.shadow = false;
 
         if is_dark {
@@ -308,6 +308,8 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.muted = rgb(0x282828).into();
             theme.colors.muted_foreground = rgb(0x8a8a8e).into();
             theme.colors.secondary = rgb(0x121212).into();
+            theme.colors.secondary_hover = rgb(0x222222).into();
+            theme.colors.secondary_active = rgb(0x2b2b2b).into();
             theme.colors.secondary_foreground = rgb(0xececec).into();
             let primary: Hsla = rgb(0xe55934).into();
             let primary_fg = contrast_foreground(primary);
@@ -327,6 +329,14 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.button_secondary_hover = rgb(0x282828).into();
             theme.colors.button_secondary_active = rgb(0x303030).into();
             theme.colors.button_secondary_foreground = rgb(0xececec).into();
+            theme.colors.button_danger = rgb(0xe5484d).into();
+            theme.colors.button_danger_hover = rgb(0xee6266).into();
+            theme.colors.button_danger_active = rgb(0xcc3a3f).into();
+            theme.colors.button_danger_foreground = rgb(0xffffff).into();
+            theme.colors.button_warning = rgb(0xe5933a).into();
+            theme.colors.button_warning_hover = rgb(0xeda454).into();
+            theme.colors.button_warning_active = rgb(0xce7f2a).into();
+            theme.colors.button_warning_foreground = rgb(0x141414).into();
             theme.colors.accent = rgb(0x282828).into();
             theme.colors.accent_foreground = rgb(0xececec).into();
             theme.colors.list = rgb(0x181818).into();
@@ -374,6 +384,8 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.muted = rgb(0xebebed).into();
             theme.colors.muted_foreground = rgb(0x6e6e73).into();
             theme.colors.secondary = rgb(0xf4f4f4).into();
+            theme.colors.secondary_hover = rgb(0xe8e8ec).into();
+            theme.colors.secondary_active = rgb(0xdddde2).into();
             theme.colors.secondary_foreground = rgb(0x141414).into();
             let primary: Hsla = rgb(0xd94826).into();
             let primary_fg = contrast_foreground(primary);
@@ -393,6 +405,14 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.button_secondary_hover = rgb(0xf0f0f2).into();
             theme.colors.button_secondary_active = rgb(0xe5e5e8).into();
             theme.colors.button_secondary_foreground = rgb(0x141414).into();
+            theme.colors.button_danger = rgb(0xc62828).into();
+            theme.colors.button_danger_hover = rgb(0xb32020).into();
+            theme.colors.button_danger_active = rgb(0x9a1a1a).into();
+            theme.colors.button_danger_foreground = rgb(0xffffff).into();
+            theme.colors.button_warning = rgb(0xb45309).into();
+            theme.colors.button_warning_hover = rgb(0x9f4908).into();
+            theme.colors.button_warning_active = rgb(0x883e06).into();
+            theme.colors.button_warning_foreground = rgb(0xffffff).into();
             theme.colors.accent = rgb(0xebebed).into();
             theme.colors.accent_foreground = rgb(0x141414).into();
             theme.colors.list = rgb(0xffffff).into();

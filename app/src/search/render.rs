@@ -1,18 +1,20 @@
-//! 搜索主窗口的 GPUI 渲染（纯墨灰阶 × 朱砂红，支持 `appearance-config` 独立配色与背景图）。
+//! 搜索主窗口的 GPUI 渲染（纯墨灰阶 × 朱砂红，G2 曲率连续圆角轮廓，支持 `appearance-config` 独立配色与背景图）。
 
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex, Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, img, px, AnyElement, FontWeight, ImageSource, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement, Render, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, Window,
+    canvas, div, img, point, px, size, AnyElement, Bounds, FontWeight, ImageSource,
+    InteractiveElement as _, IntoElement, MouseButton, ObjectFit, ParentElement, Render,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Window,
 };
 
 use zerolaunch_rs_lib::core::config::exclusion_settings::ExclusionKind;
 use zerolaunch_rs_lib::core::host::Host as _;
 use zerolaunch_rs_lib::state::app_state::AppState;
+
+use crate::squircle::{self, DEFAULT_SMOOTHING};
 
 use super::model::{ActionInfo, ParamState, SearchItem};
 use super::view::{tr, SearchView};
@@ -27,9 +29,60 @@ impl Render for SearchView {
         let palette = self.palette;
         let immersive = self.mode == Mode::PluginImmersive;
         let collapsed = self.is_collapsed();
+        let show_footer = !immersive && !collapsed && self.should_show_footer();
+        let footer_height = self.metrics.footer_height;
+        let radius = self.metrics.corner_radius;
 
         let bg_fit = self.metrics.bg_object_fit();
         let bg_opacity = self.metrics.bg_opacity;
+
+        let backdrop = canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                if let Some(path) =
+                    squircle::build_g2_fill_path(bounds, radius, DEFAULT_SMOOTHING, true, true)
+                {
+                    window.paint_path(path, palette.bg_primary);
+                }
+                if show_footer && footer_height > 0.0 {
+                    let w = (f32::from(bounds.size.width) - 2.0).max(0.0);
+                    let h = footer_height.min((f32::from(bounds.size.height) - 2.0).max(0.0));
+                    if w > 0.0 && h > 0.0 {
+                        let y = f32::from(bounds.origin.y) + f32::from(bounds.size.height) - 1.0 - h;
+                        let footer_bounds = Bounds::new(
+                            point(px(f32::from(bounds.origin.x) + 1.0), px(y)),
+                            size(px(w), px(h)),
+                        );
+                        if let Some(footer_path) = squircle::build_g2_fill_path(
+                            footer_bounds,
+                            (radius - 1.0).max(0.0),
+                            DEFAULT_SMOOTHING,
+                            false,
+                            true,
+                        ) {
+                            window.paint_path(footer_path, palette.bg_secondary);
+                        }
+                    }
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
+
+        let border_overlay = canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                if let Some(path) =
+                    squircle::build_g2_stroke_path(bounds, radius, DEFAULT_SMOOTHING, 1.0)
+                {
+                    window.paint_path(path, palette.border);
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
 
         div()
             .id("search-root")
@@ -38,18 +91,15 @@ impl Render for SearchView {
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .bg(palette.bg_primary)
             .text_color(palette.text_primary)
-            .border_1()
-            .border_color(palette.border)
-            .rounded(px(self.metrics.corner_radius))
             .capture_key_down(cx.listener(Self::handle_key))
+            .child(backdrop)
             .when_some(self.bg_image.clone(), move |this, image| {
                 this.child(
                     img(ImageSource::Image(image))
                         .absolute()
-                        .inset_0()
-                        .size_full()
+                        .inset(px(1.0))
+                        .rounded(px((radius - 1.0).max(0.0)))
                         .object_fit(bg_fit)
                         .opacity(bg_opacity),
                 )
@@ -59,6 +109,7 @@ impl Render for SearchView {
                     .relative()
                     .size_full()
                     .min_h_0()
+                    .p(px(1.0))
                     .when(immersive, |this| this.child(self.render_immersive(cx)))
                     .when(!immersive, |this| {
                         this.child(self.render_search_bar(!collapsed, cx))
@@ -68,14 +119,18 @@ impl Render for SearchView {
                             })
                     }),
             )
+            .child(border_overlay)
     }
 }
 
 impl SearchView {
-    /// 顶部输入区：行内参数触发词标签、无框输入框、错误或等宽计数。
-    fn render_search_bar(&self, has_body: bool, _cx: &mut gpui_kit::Context<Self>) -> AnyElement {
+    /// 顶部输入区：搜索图标、行内参数触发词标签、精确垂直居中无框输入框、错误或等宽计数。
+    fn render_search_bar(&self, has_body: bool, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
         let palette = self.palette;
         let search_font = self.metrics.search_bar_font_family.clone();
+        let font_size = self.metrics.search_bar_font_size;
+        let line_height = self.metrics.search_bar_line_height;
+        let drag_enabled = self.drag_window_enabled();
         let inline_trigger = (self.mode == Mode::InlineParam)
             .then(|| self.inline.as_ref().map(|s| s.trigger_keyword.clone()))
             .flatten()
@@ -86,15 +141,49 @@ impl SearchView {
             && self.status.is_none())
         .then(|| self.results.len().to_string());
 
+        let search_input = gpui_kit::Styled::h(
+            Input::new(&self.input)
+                .appearance(false)
+                .cleanable(false)
+                .text_size(px(font_size))
+                .line_height(px(line_height))
+                .text_color(palette.text_primary)
+                .px_0()
+                .py_0()
+                .w_full(),
+            px(line_height),
+        );
+
         h_flex()
             .h(px(self.metrics.search_bar_height))
             .flex_shrink_0()
             .px(px(16.0))
-            .gap(px(10.0))
+            .gap(px(12.0))
             .items_center()
             .when(has_body, |this| {
                 this.border_b_1().border_color(palette.border)
             })
+            .child(
+                div()
+                    .id("search-bar-leading-icon")
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(20.0))
+                    .text_color(palette.text_secondary)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            if drag_enabled {
+                                window.start_window_move();
+                            } else {
+                                this.focus_input(window, cx);
+                            }
+                        }),
+                    )
+                    .child(Icon::new(IconName::Search).size(px(16.0))),
+            )
             .when_some(inline_trigger, |this, trigger| {
                 this.child(
                     div()
@@ -113,6 +202,7 @@ impl SearchView {
             })
             .child(
                 div()
+                    .id("search-bar-input-slot")
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -122,21 +212,18 @@ impl SearchView {
                     .when(!search_font.is_empty(), |this| {
                         this.font_family(search_font)
                     })
-                    .child(
-                        Input::new(&self.input)
-                            .appearance(false)
-                            .cleanable(false)
-                            .text_size(px(self.metrics.search_bar_font_size))
-                            .text_color(palette.text_primary)
-                            .px_0()
-                            .py_0()
-                            .size_full(),
-                    ),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.focus_input(window, cx);
+                        }),
+                    )
+                    .child(search_input),
             )
             .when_some(self.status.clone(), |this, status| {
                 this.child(
                     div()
-                        .max_w(px(260.0))
+                        .max_w(px(240.0))
                         .truncate()
                         .text_size(px(12.0))
                         .text_color(palette.danger)
@@ -146,10 +233,16 @@ impl SearchView {
             .when_some(count_text, |this, count| {
                 this.child(
                     div()
+                        .id("search-bar-count")
                         .flex_shrink_0()
                         .font_family("Consolas")
                         .text_size(px(11.5))
                         .text_color(palette.text_secondary)
+                        .when(drag_enabled, |this| {
+                            this.on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.start_window_move();
+                            })
+                        })
                         .child(count),
                 )
             })
@@ -266,7 +359,7 @@ impl SearchView {
             .map(|image| {
                 img(ImageSource::Image(image))
                     .size(icon_size)
-                    .rounded(px(4.0))
+                    .rounded(px(5.0))
                     .object_fit(ObjectFit::Contain)
                     .into_any_element()
             })
@@ -277,12 +370,12 @@ impl SearchView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.0))
+                    .rounded(px(5.0))
                     .bg(palette.bg_secondary)
                     .border_1()
                     .border_color(palette.border)
                     .text_color(palette.text_secondary)
-                    .text_size(px((self.metrics.icon_size * 0.44).clamp(11.0, 16.0)))
+                    .text_size(px((self.metrics.icon_size * 0.44).clamp(11.0, 15.0)))
                     .font_weight(FontWeight::MEDIUM)
                     .child(letter)
                     .into_any_element()
@@ -294,7 +387,7 @@ impl SearchView {
             .px(px(10.0))
             .gap(px(12.0))
             .items_center()
-            .rounded(px(5.0))
+            .rounded(px(6.0))
             .when(!item_font.is_empty(), |this| this.font_family(item_font))
             .when(selected, |this| {
                 this.bg(palette.hover_bg).text_color(palette.text_primary)
@@ -323,13 +416,13 @@ impl SearchView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.0))
+                    .gap(px(2.0))
                     .child(
                         div()
                             .truncate()
                             .text_size(px(self.metrics.title_size))
                             .font_weight(if selected {
-                                FontWeight::SEMIBOLD
+                                FontWeight::MEDIUM
                             } else {
                                 FontWeight::NORMAL
                             })
@@ -765,13 +858,9 @@ impl SearchView {
             .into_any_element()
     }
 
-    /// 底栏：纯文本动作 + 等宽快捷键提示 + 右侧设置入口。
+    /// 底栏：纯文本动作 + 等宽快捷键提示 + 右侧设置入口（背景色带由外层 G2 画布绘制，避免方角溢出）。
     fn render_footer(&self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
-        if self.mode != Mode::Search
-            || self.exclude.is_some()
-            || self.metrics.footer_height <= 0.0
-            || (self.query.is_empty() && !self.home_enabled && self.results.is_empty())
-        {
+        if !self.should_show_footer() {
             return div().into_any_element();
         }
         let palette = self.palette;
@@ -786,10 +875,9 @@ impl SearchView {
         h_flex()
             .h(px(self.metrics.footer_height))
             .flex_shrink_0()
-            .px(px(14.0))
+            .px(px(16.0))
             .gap(px(14.0))
             .items_center()
-            .bg(palette.bg_secondary)
             .border_t_1()
             .border_color(palette.border)
             .text_size(footer_size)

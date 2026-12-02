@@ -16,7 +16,7 @@ fn default_theme() -> String {
     "system".to_string()
 }
 fn default_search_bar_height() -> f64 {
-    72.0
+    58.0
 }
 fn default_search_bar_font_ratio() -> f64 {
     0.56
@@ -25,10 +25,10 @@ fn default_search_bar_placeholder() -> String {
     "Hello, ZeroLaunch! ヾ(≧▽≦*)o".to_string()
 }
 fn default_result_item_height() -> f64 {
-    54.0
+    48.0
 }
 fn default_result_item_font_ratio() -> f64 {
-    0.30
+    0.29
 }
 fn default_result_item_subtitle_font_ratio() -> f64 {
     0.24
@@ -37,22 +37,22 @@ fn default_show_subtitle() -> bool {
     true
 }
 fn default_result_item_icon_ratio() -> f64 {
-    0.72
+    0.58
 }
 fn default_max_visible_results() -> f64 {
     8.0
 }
 fn default_footer_height() -> f64 {
-    48.0
+    36.0
 }
 fn default_footer_font_ratio() -> f64 {
-    0.25
+    0.32
 }
 fn default_window_width() -> f64 {
-    800.0
+    680.0
 }
 fn default_window_corner_radius() -> f64 {
-    8.0
+    12.0
 }
 fn default_vertical_position_ratio() -> f64 {
     0.28
@@ -338,7 +338,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.search_bar_height.note"))
             .group(t_key!("appearance-config", "groups.searchBar"))
             .order(10)
-            .default(72.0)
+            .default(58.0)
             .min(40.0)
             .max(120.0)
             .step(1.0)
@@ -393,7 +393,7 @@ impl Configurable for AppearanceConfigComponent {
             ))
             .group(t_key!("appearance-config", "groups.resultList"))
             .order(20)
-            .default(54.0)
+            .default(48.0)
             .min(36.0)
             .max(80.0)
             .step(1.0)
@@ -409,7 +409,7 @@ impl Configurable for AppearanceConfigComponent {
             ))
             .group(t_key!("appearance-config", "groups.resultList"))
             .order(21)
-            .default(0.30)
+            .default(0.29)
             .min(0.2)
             .max(0.5)
             .step(0.01)
@@ -447,7 +447,7 @@ impl Configurable for AppearanceConfigComponent {
             ))
             .group(t_key!("appearance-config", "groups.resultList"))
             .order(23)
-            .default(0.72)
+            .default(0.58)
             .min(0.3)
             .max(0.9)
             .step(0.01)
@@ -496,7 +496,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.footer_height.note"))
             .group(t_key!("appearance-config", "groups.footer"))
             .order(30)
-            .default(48.0)
+            .default(36.0)
             .min(0.0)
             .max(60.0)
             .step(1.0)
@@ -509,7 +509,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.footer_font_ratio.note"))
             .group(t_key!("appearance-config", "groups.footer"))
             .order(31)
-            .default(0.25)
+            .default(0.32)
             .min(0.15)
             .max(0.35)
             .step(0.01)
@@ -536,7 +536,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.window_width.note"))
             .group(t_key!("appearance-config", "groups.window"))
             .order(40)
-            .default(800.0)
+            .default(680.0)
             .min(400.0)
             .max(1200.0)
             .step(10.0)
@@ -548,7 +548,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.window"))
             .order(41)
-            .default(8.0)
+            .default(12.0)
             .min(0.0)
             .max(24.0)
             .step(1.0)
@@ -901,7 +901,11 @@ mod tests {
     #[test]
     fn defaults_use_monochrome_ink_and_vermilion_palette() {
         let s = AppearanceSettings::default();
-        assert_eq!(s.window_corner_radius, 8.0);
+        assert_eq!(s.window_width, 680.0);
+        assert_eq!(s.window_corner_radius, 12.0);
+        assert_eq!(s.search_bar_height, 58.0);
+        assert_eq!(s.result_item_height, 48.0);
+        assert_eq!(s.footer_height, 36.0);
         assert_eq!(s.bg_primary, "#ffffff");
         assert_eq!(s.bg_secondary, "#f4f4f4");
         assert_eq!(s.text_primary, "#141414");

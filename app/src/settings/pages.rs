@@ -333,11 +333,11 @@ impl SettingsView {
                                     ),
                             )
                             .child(
-                                div()
-                                    .id("pipeline-list")
+                                v_flex()
                                     .flex_1()
                                     .min_h_0()
-                                    .overflow_y_scroll()
+                                    .overflow_y_scrollbar()
+                                    .id("pipeline-list")
                                     .child(list),
                             ),
                     )
@@ -475,11 +475,31 @@ impl SettingsView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(muted)
                     .child(div().flex_1().min_w_0().child(self.tr("settings.thirdPartyPlugins.colName")))
-                    .child(div().w(px(76.0)).child(self.tr("settings.thirdPartyPlugins.colVersion")))
-                    .child(div().w(px(96.0)).child(self.tr("settings.thirdPartyPlugins.colAuthor")))
-                    .child(div().w(px(72.0)).child(self.tr("settings.thirdPartyPlugins.colState")))
-                    .child(div().w(px(56.0)).child(self.tr("settings.thirdPartyPlugins.colEnabled")))
-                    .child(div().w(px(260.0))),
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .flex_shrink_0()
+                            .child(self.tr("settings.thirdPartyPlugins.colVersion")),
+                    )
+                    .child(
+                        div()
+                            .w(px(96.0))
+                            .flex_shrink_0()
+                            .child(self.tr("settings.thirdPartyPlugins.colAuthor")),
+                    )
+                    .child(
+                        div()
+                            .w(px(72.0))
+                            .flex_shrink_0()
+                            .child(self.tr("settings.thirdPartyPlugins.colState")),
+                    )
+                    .child(
+                        div()
+                            .w(px(56.0))
+                            .flex_shrink_0()
+                            .child(self.tr("settings.thirdPartyPlugins.colEnabled")),
+                    )
+                    .child(div().min_w(px(268.0)).flex_shrink_0()),
             );
 
         let plugins = self.plugins().to_vec();
@@ -510,7 +530,11 @@ impl SettingsView {
                 })
             };
             let state_fg = if plugin.enabled { fg } else { muted };
-            let mut actions = h_flex().w(px(260.0)).gap(px(6.0)).justify_end();
+            let mut actions = h_flex()
+                .min_w(px(268.0))
+                .flex_shrink_0()
+                .gap(px(6.0))
+                .justify_end();
             if is_third_party {
                 actions = actions
                     .child(
@@ -608,6 +632,7 @@ impl SettingsView {
                     .child(
                         div()
                             .w(px(76.0))
+                            .flex_shrink_0()
                             .font_family("Consolas")
                             .text_size(px(11.5))
                             .text_color(muted)
@@ -616,6 +641,7 @@ impl SettingsView {
                     .child(
                         div()
                             .w(px(96.0))
+                            .flex_shrink_0()
                             .truncate()
                             .text_size(px(12.0))
                             .text_color(muted)
@@ -624,12 +650,13 @@ impl SettingsView {
                     .child(
                         div()
                             .w(px(72.0))
+                            .flex_shrink_0()
                             .text_size(px(12.0))
                             .text_color(state_fg)
                             .child(state_text),
                     )
                     .child(
-                        div().w(px(56.0)).child(
+                        div().w(px(56.0)).flex_shrink_0().child(
                             Switch::new(format!("plugin-enabled-{id}"))
                                 .checked(plugin.enabled)
                                 .small()
@@ -1169,13 +1196,13 @@ impl SettingsView {
         let background = cx.theme().background;
 
         let mut messages = v_flex()
-            .id("assistant-messages")
             .flex_1()
             .min_h_0()
             .px(px(28.0))
             .py(px(16.0))
             .gap(px(12.0))
-            .overflow_y_scroll();
+            .overflow_y_scrollbar()
+            .id("assistant-messages");
 
         if self.assistant_messages().is_empty() {
             messages = messages.child(

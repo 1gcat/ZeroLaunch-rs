@@ -39,4 +39,4 @@ zerolaunch-plugin-host = { workspace = true }
 zerolaunch-platform-windows = { workspace = true }
 
 [features]
-portable = ["zerolaunch-rs/portable"]
+portable = ["zerolaunch-rs/portable", "zerolaunch-platform-windows/portable"]

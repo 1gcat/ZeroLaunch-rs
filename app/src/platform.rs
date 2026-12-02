@@ -8,7 +8,10 @@ use std::ffi::c_void;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DWM_WINDOW_CORNER_PREFERENCE,
+};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR,
     MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
@@ -17,8 +20,8 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW, SW_SHOWNOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOW,
+    SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use zerolaunch_plugin_api::services::window::MonitorInfo;
 
@@ -45,6 +48,14 @@ pub fn configure_launcher(hwnd: isize) {
         let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
         let style = style | WS_EX_TOPMOST.0 as isize | WS_EX_TOOLWINDOW.0 as isize;
         SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+        // 禁用 Windows 11 DWM 默认圆角裁切，由 GPUI 透明层按 G2 连续圆角精确绘制轮廓。
+        let no_round = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            window,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&no_round as *const DWM_WINDOW_CORNER_PREFERENCE) as *const c_void,
+            std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        );
         let _ = SetWindowPos(
             window,
             Some(HWND_TOPMOST),
@@ -163,6 +174,74 @@ pub fn window_position(hwnd: isize) -> Option<(i32, i32)> {
     Some((rect.left, rect.top))
 }
 
+/// 在给定显示器工作区矩形中计算窗口居中的物理左上角坐标。
+pub(crate) fn compute_centered_origin(
+    work_left: i32,
+    work_top: i32,
+    work_right: i32,
+    work_bottom: i32,
+    win_width: i32,
+    win_height: i32,
+) -> (i32, i32) {
+    let work_w = (work_right - work_left).max(0);
+    let work_h = (work_bottom - work_top).max(0);
+    let x = work_left + (work_w - win_width) / 2;
+    let y = work_top + (work_h - win_height) / 2;
+    (x.max(work_left), y.max(work_top))
+}
+
+/// 将指定窗口按物理像素精确居中到当前活跃显示器（优先鼠标所在屏，回落主屏）的工作区中央。
+/// 参数：hwnd - 顶层窗口句柄。
+/// 返回：无；句柄无效或查询失败时静默忽略。
+pub fn center_window_on_active_monitor(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    let window = HWND(hwnd as *mut _);
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(window, &mut rect) }.is_err() {
+        return;
+    }
+    let win_w = (rect.right - rect.left).max(0);
+    let win_h = (rect.bottom - rect.top).max(0);
+
+    let mut cursor = POINT::default();
+    let hmonitor = if unsafe { GetCursorPos(&mut cursor) }.is_ok() {
+        unsafe { MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST) }
+    } else {
+        unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) }
+    };
+    if hmonitor.0.is_null() {
+        return;
+    }
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(hmonitor, &mut info) }.as_bool() {
+        return;
+    }
+    let (x, y) = compute_centered_origin(
+        info.rcWork.left,
+        info.rcWork.top,
+        info.rcWork.right,
+        info.rcWork.bottom,
+        win_w,
+        win_h,
+    );
+    unsafe {
+        let _ = SetWindowPos(
+            window,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
 /// 读取指定窗口所在显示器与有效 DPI。
 /// 参数：hwnd - 顶层窗口句柄。
 /// 返回：窗口所在显示器信息；句柄无效时 None。
@@ -263,4 +342,27 @@ unsafe extern "system" fn collect_monitor(
         scale_factor: dpi_x as f64 / 96.0,
     });
     BOOL(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_centered_origin;
+
+    #[test]
+    fn compute_centered_origin_centers_and_clamps_to_work_area() {
+        assert_eq!(
+            compute_centered_origin(0, 0, 1920, 1040, 1150, 650),
+            (385, 195)
+        );
+        // 副屏位于主屏左侧（负坐标）
+        assert_eq!(
+            compute_centered_origin(-1920, 0, 0, 1040, 1150, 650),
+            (-1535, 195)
+        );
+        // 窗口大于屏幕工作区时钳位到左上角，不越界
+        assert_eq!(
+            compute_centered_origin(100, 50, 900, 650, 1150, 700),
+            (100, 50)
+        );
+    }
 }

@@ -11,6 +11,7 @@ mod platform;
 mod search;
 mod settings;
 mod shell;
+mod squircle;
 mod theme;
 mod tray;
 
@@ -72,7 +73,15 @@ fn main() {
             let status = acquire_single_instance(
                 APP_ID,
                 Arc::new(move |args, _cwd| {
-                    host_for_instance.show_main_window();
+                    let state = state_for_instance.clone();
+                    let host = host_for_instance.clone();
+                    runtime::spawn(async move {
+                        if host.is_main_window_visible() {
+                            host.show_main_window();
+                        } else {
+                            kernel::toggle_search_bar(&state).await;
+                        }
+                    });
                     deeplink::dispatch(&state_for_instance, &args);
                 }),
             );
@@ -171,8 +180,8 @@ fn open_search_window(
     plugin_ui: Option<Rc<PluginUiHost>>,
 ) {
     let config = state.get_config_manager();
-    let width = metric(&config, "appearance-config", "window_width", 800.0) as f32;
-    let search_bar_height = metric(&config, "appearance-config", "search_bar_height", 72.0) as f32;
+    let width = metric(&config, "appearance-config", "window_width", 680.0) as f32;
+    let search_bar_height = metric(&config, "appearance-config", "search_bar_height", 58.0) as f32;
     let height = search_bar_height + 2.0;
 
     let options = WindowOptions {

@@ -153,6 +153,7 @@ impl GpuiHost {
         self.run_on_foreground(move || {
             platform::configure_launcher(hwnd);
             platform::set_window_dark_mode(hwnd, dark);
+            platform::center_window_on_active_monitor(hwnd);
         });
     }
 
@@ -169,6 +170,7 @@ impl GpuiHost {
         let dark = self.dark_mode.load(Ordering::Acquire);
         self.run_on_foreground(move || {
             platform::set_window_dark_mode(hwnd, dark);
+            platform::center_window_on_active_monitor(hwnd);
             if let Some(title) = title {
                 platform::set_window_title(hwnd, &title);
             }
@@ -381,7 +383,11 @@ impl Host for GpuiHost {
     fn show_settings_window(&self) {
         let hwnd = self.settings_hwnd.clone();
         self.run_on_foreground(move || {
-            platform::show_window(hwnd.load(Ordering::Acquire));
+            let h = hwnd.load(Ordering::Acquire);
+            if !platform::is_window_visible(h) {
+                platform::center_window_on_active_monitor(h);
+            }
+            platform::show_window(h);
         });
     }
 

@@ -21,7 +21,6 @@ tokio.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 once_cell.workspace = true
-backtrace.workspace = true
 widestring.workspace = true
 scraper.workspace = true
 dashmap.workspace = true
