@@ -127,8 +127,10 @@ impl SearchView {
                             .appearance(false)
                             .cleanable(false)
                             .text_size(px(self.metrics.search_bar_font_size))
-                            .h_full()
-                            .w_full(),
+                            .text_color(palette.text_primary)
+                            .px_0()
+                            .py_0()
+                            .size_full(),
                     ),
             )
             .when_some(self.status.clone(), |this, status| {

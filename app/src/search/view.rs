@@ -33,8 +33,8 @@ use crate::shell::{session_snapshot, PluginUiHost, PluginView, Surface};
 use crate::theme::{self, SearchPalette};
 
 use super::model::{
-    available_exclude_kinds, decode_icon, parse_inline_args, ActionInfo, ExcludeState, InlineState,
-    Mode, PanelState, ParamField, ParamState, QueryOutcome, SearchItem,
+    available_exclude_kinds, decode_icon, decode_image_bytes, parse_inline_args, ActionInfo,
+    ExcludeState, InlineState, Mode, PanelState, ParamField, ParamState, QueryOutcome, SearchItem,
 };
 
 /// 外观与窗口尺寸参数。
@@ -1547,16 +1547,20 @@ impl SearchView {
         let handle = self.state.get_core_handle();
         let (sender, receiver) = oneshot::channel();
         runtime::spawn(async move {
-            let result = handle.resource_get(&source).await.ok();
-            let _ = sender.send(result);
+            let image = handle
+                .resource_get(&source)
+                .await
+                .ok()
+                .and_then(decode_image_bytes);
+            let _ = sender.send(image);
         });
         cx.spawn_in(window, async move |this, cx| {
-            let bytes = receiver.await.ok().flatten();
+            let image = receiver.await.ok().flatten();
             let _ = this.update_in(cx, |this, _window, cx| {
                 if this.bg_image_seq != seq {
                     return;
                 }
-                this.bg_image = bytes.and_then(|data| decode_icon(&ImageUtils::to_data_url(&data)));
+                this.bg_image = image;
                 cx.notify();
             });
         })

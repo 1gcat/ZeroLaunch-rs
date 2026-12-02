@@ -542,6 +542,11 @@ mod tests {
                 runnable.run();
             }
         }
+
+        /// 当前主线程队列中等待执行的任务数。
+        fn pending_count(&self) -> usize {
+            self.main_queue.lock().expect("queue lock poisoned").len()
+        }
     }
 
     impl PlatformDispatcher for QueueDispatcher {
@@ -743,12 +748,19 @@ mod tests {
         });
         let hwnd = create_probe_window(&probe);
         host.attach_settings(hwnd.0 as isize);
+        dispatcher.drain_main_thread();
+        assert_eq!(dispatcher.pending_count(), 0);
         {
             let _app_borrow = probe.app.borrow_mut();
             host.sync_window_dark_mode(true);
+            assert!(
+                dispatcher.pending_count() > 0,
+                "DWM 深色模式同步必须异步入队到前景执行器，不得在 App 借用期内同步执行"
+            );
         }
         assert_eq!(probe.borrow_conflicts.load(Ordering::Relaxed), 0);
         dispatcher.drain_main_thread();
+        assert_eq!(dispatcher.pending_count(), 0);
         assert_eq!(probe.borrow_conflicts.load(Ordering::Relaxed), 0);
 
         unsafe {

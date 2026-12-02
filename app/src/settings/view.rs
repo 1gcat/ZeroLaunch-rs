@@ -772,12 +772,6 @@ impl SettingsView {
         if let Some(map) = settings.as_object_mut() {
             map.insert("theme".to_string(), Value::String(normalized.clone()));
         }
-        self.dirty = sync_theme_field_in_buffers(
-            self.selected_component.as_deref(),
-            &mut self.draft,
-            &mut self.saved,
-            &normalized,
-        );
         let state = self.state.clone();
         let host = self.host.clone();
         let (sender, receiver) = oneshot::channel();
@@ -793,6 +787,14 @@ impl SettingsView {
             let _ = this.update_in(cx, |this, _window, cx| {
                 match result {
                     Ok(Ok(())) => {
+                        if let Some(dirty) = sync_theme_field_in_buffers(
+                            this.selected_component.as_deref(),
+                            &mut this.draft,
+                            &mut this.saved,
+                            &normalized,
+                        ) {
+                            this.dirty = dirty;
+                        }
                         theme::apply_global_theme(&state, &host, cx);
                     }
                     Ok(Err(error)) => {
@@ -806,7 +808,6 @@ impl SettingsView {
             });
         })
         .detach();
-        cx.notify();
     }
 
     /// 字段是否应显示。
@@ -3374,22 +3375,24 @@ pub(super) fn is_inline_row_widget(widget: &WidgetHint, option_count: usize) -> 
 }
 
 /// 在侧栏快捷切换主题时同步 `appearance-config` 的 `draft`/`saved`，
-/// 不覆盖用户在表单里对其他字段的未保存修改，且保持干净状态不被误标脏。
+/// 不覆盖用户在表单里对其他字段的未保存修改，且不触碰无关组件的脏状态。
+/// 返回：当前正在编辑 `appearance-config` 时返回 `Some(draft != saved)`；其他组件返回 `None`。
 pub(super) fn sync_theme_field_in_buffers(
     selected_component: Option<&str>,
     draft: &mut Value,
     saved: &mut Value,
     mode: &str,
-) -> bool {
-    if selected_component == Some("appearance-config") {
-        if let Some(map) = draft.as_object_mut() {
-            map.insert("theme".to_string(), Value::String(mode.to_string()));
-        }
-        if let Some(map) = saved.as_object_mut() {
-            map.insert("theme".to_string(), Value::String(mode.to_string()));
-        }
+) -> Option<bool> {
+    if selected_component != Some("appearance-config") {
+        return None;
     }
-    draft != saved
+    if let Some(map) = draft.as_object_mut() {
+        map.insert("theme".to_string(), Value::String(mode.to_string()));
+    }
+    if let Some(map) = saved.as_object_mut() {
+        map.insert("theme".to_string(), Value::String(mode.to_string()));
+    }
+    Some(draft != saved)
 }
 
 /// 生成字体列表来源键 `(component_id, action)`，让同来源字段共享一次字体枚举请求。
@@ -3498,7 +3501,7 @@ mod tests {
             &mut saved,
             "dark",
         );
-        assert!(!dirty);
+        assert_eq!(dirty, Some(false));
         assert_eq!(draft["theme"], "dark");
         assert_eq!(saved["theme"], "dark");
 
@@ -3509,20 +3512,20 @@ mod tests {
             &mut saved,
             "light",
         );
-        assert!(dirty);
+        assert_eq!(dirty, Some(true));
         assert_eq!(draft["theme"], "light");
         assert_eq!(saved["theme"], "light");
         assert_eq!(draft["window_width"], 900.0);
 
-        let mut other_draft = json!({ "hotkey": "Alt+Space" });
-        let mut other_saved = other_draft.clone();
+        let mut other_draft = json!({ "hotkey": "Alt+Space", "transient_preview": "unsaved" });
+        let mut other_saved = json!({ "hotkey": "Alt+Space" });
         let dirty = sync_theme_field_in_buffers(
-            Some("hotkey-config"),
+            Some("icon-override-config"),
             &mut other_draft,
             &mut other_saved,
             "dark",
         );
-        assert!(!dirty);
+        assert_eq!(dirty, None);
         assert!(other_draft.get("theme").is_none());
     }
 }

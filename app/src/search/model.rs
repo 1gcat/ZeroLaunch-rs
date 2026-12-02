@@ -250,3 +250,71 @@ pub fn decode_icon(data_url: &str) -> Option<Arc<Image>> {
     };
     Some(Arc::new(Image::from_bytes(format, bytes)))
 }
+
+/// 根据原始图像字节魔数直接构建 GPUI 图像，避免大图在 UI 线程做 base64 往返编解码。
+/// 参数：bytes - 图像文件原始字节。
+/// 返回：可渲染图像；空字节或无法识别格式时 None。
+pub fn decode_image_bytes(bytes: Vec<u8>) -> Option<Arc<Image>> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let format = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        ImageFormat::Png
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        ImageFormat::Jpeg
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        ImageFormat::Webp
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        ImageFormat::Gif
+    } else if bytes.starts_with(b"BM") {
+        ImageFormat::Bmp
+    } else if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) {
+        ImageFormat::Ico
+    } else {
+        let head_len = bytes.len().min(512);
+        let head = String::from_utf8_lossy(&bytes[..head_len]);
+        let prefix = head.trim_start_matches('\u{feff}').trim_start();
+        if prefix.starts_with("<svg")
+            || (prefix.starts_with("<?xml") && prefix.contains("<svg"))
+        {
+            ImageFormat::Svg
+        } else {
+            return None;
+        }
+    };
+    Some(Arc::new(Image::from_bytes(format, bytes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_image_bytes;
+    use gpui_kit::ImageFormat;
+
+    #[test]
+    fn decode_image_bytes_detects_formats_and_rejects_invalid_bytes() {
+        let png = decode_image_bytes(b"\x89PNG\r\n\x1a\nrest".to_vec()).expect("png");
+        assert_eq!(png.format(), ImageFormat::Png);
+
+        let jpeg = decode_image_bytes(vec![0xFF, 0xD8, 0xFF, 0xE0]).expect("jpeg");
+        assert_eq!(jpeg.format(), ImageFormat::Jpeg);
+
+        let webp = decode_image_bytes(b"RIFF\x00\x00\x00\x00WEBPdata".to_vec()).expect("webp");
+        assert_eq!(webp.format(), ImageFormat::Webp);
+
+        let gif = decode_image_bytes(b"GIF89a\x01\x00".to_vec()).expect("gif");
+        assert_eq!(gif.format(), ImageFormat::Gif);
+
+        let bmp = decode_image_bytes(b"BM\x00\x00".to_vec()).expect("bmp");
+        assert_eq!(bmp.format(), ImageFormat::Bmp);
+
+        let ico = decode_image_bytes(vec![0x00, 0x00, 0x01, 0x00, 0x01, 0x00]).expect("ico");
+        assert_eq!(ico.format(), ImageFormat::Ico);
+
+        let svg = decode_image_bytes(b"  <svg xmlns='http://www.w3.org/2000/svg'></svg>".to_vec())
+            .expect("svg");
+        assert_eq!(svg.format(), ImageFormat::Svg);
+
+        assert!(decode_image_bytes(Vec::new()).is_none());
+        assert!(decode_image_bytes(b"not an image".to_vec()).is_none());
+    }
+}

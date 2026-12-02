@@ -205,6 +205,9 @@ fn parse_u8_channel(part: &str) -> Option<f32> {
 }
 
 fn parse_hex(hex: &str) -> Option<Hsla> {
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     match hex.len() {
         3 => {
             let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;
@@ -499,6 +502,14 @@ mod tests {
         assert!(parse_css_color("").is_none());
         assert!(parse_css_color("not-a-color").is_none());
         assert!(parse_css_color("#12345").is_none());
+    }
+
+    #[test]
+    fn parse_css_color_rejects_non_ascii_and_signed_hex_without_panicking() {
+        assert!(parse_css_color("#红").is_none());
+        assert!(parse_css_color("#红绿ab").is_none());
+        assert!(parse_css_color("#+12345").is_none());
+        assert!(parse_css_color("#-12345").is_none());
     }
 
     #[test]
