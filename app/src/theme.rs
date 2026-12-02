@@ -21,7 +21,6 @@ pub struct SearchPalette {
     pub text_secondary: Hsla,
     pub border: Hsla,
     pub accent: Hsla,
-    pub accent_foreground: Hsla,
     pub hover_bg: Hsla,
     pub row_hover: Hsla,
     pub danger: Hsla,
@@ -31,29 +30,25 @@ impl SearchPalette {
     /// 纯墨灰阶 × 朱砂红的搜索窗默认色板。
     pub fn defaults(is_dark: bool) -> Self {
         if is_dark {
-            let accent: Hsla = rgb(0xe55934).into();
             Self {
                 bg_primary: rgb(0x181818).into(),
                 bg_secondary: rgb(0x121212).into(),
                 text_primary: rgb(0xececec).into(),
                 text_secondary: rgb(0x8a8a8e).into(),
                 border: rgb(0x2b2b2b).into(),
-                accent,
-                accent_foreground: contrast_foreground(accent),
+                accent: rgb(0xe55934).into(),
                 hover_bg: rgb(0x282828).into(),
                 row_hover: rgb(0x222222).into(),
                 danger: rgb(0xe5484d).into(),
             }
         } else {
-            let accent: Hsla = rgb(0xd94826).into();
             Self {
                 bg_primary: rgb(0xffffff).into(),
                 bg_secondary: rgb(0xf4f4f4).into(),
                 text_primary: rgb(0x141414).into(),
                 text_secondary: rgb(0x6e6e73).into(),
                 border: rgb(0xdfdfdf).into(),
-                accent,
-                accent_foreground: contrast_foreground(accent),
+                accent: rgb(0xd94826).into(),
                 hover_bg: rgb(0xebebed).into(),
                 row_hover: rgb(0xf0f0f2).into(),
                 danger: rgb(0xc62828).into(),
@@ -117,7 +112,6 @@ impl SearchPalette {
             text_secondary,
             border,
             accent,
-            accent_foreground: contrast_foreground(accent),
             hover_bg,
             row_hover,
             danger: defaults.danger,
@@ -312,18 +306,20 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.muted_foreground = rgb(0x8a8a8e).into();
             theme.colors.secondary = rgb(0x121212).into();
             theme.colors.secondary_foreground = rgb(0xececec).into();
-            theme.colors.primary = rgb(0xe55934).into();
+            let primary: Hsla = rgb(0xe55934).into();
+            let primary_fg = contrast_foreground(primary);
+            theme.colors.primary = primary;
             theme.colors.primary_hover = rgb(0xec6d4b).into();
             theme.colors.primary_active = rgb(0xcf4d2b).into();
-            theme.colors.primary_foreground = rgb(0xffffff).into();
+            theme.colors.primary_foreground = primary_fg;
             theme.colors.button = rgb(0x212121).into();
             theme.colors.button_hover = rgb(0x282828).into();
             theme.colors.button_active = rgb(0x303030).into();
             theme.colors.button_foreground = rgb(0xececec).into();
-            theme.colors.button_primary = rgb(0xe55934).into();
+            theme.colors.button_primary = primary;
             theme.colors.button_primary_hover = rgb(0xec6d4b).into();
             theme.colors.button_primary_active = rgb(0xcf4d2b).into();
-            theme.colors.button_primary_foreground = rgb(0xffffff).into();
+            theme.colors.button_primary_foreground = primary_fg;
             theme.colors.button_secondary = rgb(0x212121).into();
             theme.colors.button_secondary_hover = rgb(0x282828).into();
             theme.colors.button_secondary_active = rgb(0x303030).into();
@@ -376,18 +372,20 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.muted_foreground = rgb(0x6e6e73).into();
             theme.colors.secondary = rgb(0xf4f4f4).into();
             theme.colors.secondary_foreground = rgb(0x141414).into();
-            theme.colors.primary = rgb(0xd94826).into();
+            let primary: Hsla = rgb(0xd94826).into();
+            let primary_fg = contrast_foreground(primary);
+            theme.colors.primary = primary;
             theme.colors.primary_hover = rgb(0xc53e1e).into();
             theme.colors.primary_active = rgb(0xae3519).into();
-            theme.colors.primary_foreground = rgb(0xffffff).into();
+            theme.colors.primary_foreground = primary_fg;
             theme.colors.button = rgb(0xf4f4f4).into();
             theme.colors.button_hover = rgb(0xebebed).into();
             theme.colors.button_active = rgb(0xe2e2e5).into();
             theme.colors.button_foreground = rgb(0x141414).into();
-            theme.colors.button_primary = rgb(0xd94826).into();
+            theme.colors.button_primary = primary;
             theme.colors.button_primary_hover = rgb(0xc53e1e).into();
             theme.colors.button_primary_active = rgb(0xae3519).into();
-            theme.colors.button_primary_foreground = rgb(0xffffff).into();
+            theme.colors.button_primary_foreground = primary_fg;
             theme.colors.button_secondary = rgb(0xffffff).into();
             theme.colors.button_secondary_hover = rgb(0xf0f0f2).into();
             theme.colors.button_secondary_active = rgb(0xe5e5e8).into();
