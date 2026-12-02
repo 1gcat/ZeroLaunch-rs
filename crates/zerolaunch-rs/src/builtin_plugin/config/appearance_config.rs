@@ -24,9 +24,6 @@ fn default_search_bar_font_ratio() -> f64 {
 fn default_search_bar_placeholder() -> String {
     "Hello, ZeroLaunch! ヾ(≧▽≦*)o".to_string()
 }
-fn default_search_bar_placeholder_align() -> String {
-    "left".to_string()
-}
 fn default_result_item_height() -> f64 {
     54.0
 }
@@ -55,7 +52,7 @@ fn default_window_width() -> f64 {
     800.0
 }
 fn default_window_corner_radius() -> f64 {
-    12.0
+    8.0
 }
 fn default_vertical_position_ratio() -> f64 {
     0.28
@@ -64,52 +61,46 @@ fn default_bg_primary() -> String {
     "#ffffff".to_string()
 }
 fn default_bg_secondary() -> String {
-    "#f5f5f5".to_string()
+    "#f4f4f4".to_string()
 }
 fn default_text_primary() -> String {
-    "#1a1a1a".to_string()
+    "#141414".to_string()
 }
 fn default_text_secondary() -> String {
-    "#666666".to_string()
+    "#6e6e73".to_string()
 }
 fn default_border_color() -> String {
-    "#e5e5e5".to_string()
+    "#dfdfdf".to_string()
 }
 fn default_accent_color() -> String {
-    "#2080f0".to_string()
+    "#d94826".to_string()
 }
 fn default_hover_color() -> String {
-    "rgba(0,0,0,0.04)".to_string()
+    "#ebebed".to_string()
 }
 fn default_dark_bg_primary() -> String {
-    "#1a1a1a".to_string()
+    "#181818".to_string()
 }
 fn default_dark_bg_secondary() -> String {
-    "#2a2a2a".to_string()
+    "#121212".to_string()
 }
 fn default_dark_text_primary() -> String {
-    "#e5e5e5".to_string()
+    "#ececec".to_string()
 }
 fn default_dark_text_secondary() -> String {
-    "#999999".to_string()
+    "#8a8a8e".to_string()
 }
 fn default_dark_border_color() -> String {
-    "#333333".to_string()
+    "#2b2b2b".to_string()
 }
 fn default_dark_accent_color() -> String {
-    "#4098fc".to_string()
+    "#e55934".to_string()
 }
 fn default_dark_hover_color() -> String {
-    "rgba(255,255,255,0.06)".to_string()
+    "#282828".to_string()
 }
 fn default_bg_size() -> String {
     "cover".to_string()
-}
-fn default_bg_position() -> String {
-    "center".to_string()
-}
-fn default_bg_repeat() -> String {
-    "no-repeat".to_string()
 }
 fn default_bg_opacity() -> f64 {
     1.0
@@ -141,15 +132,6 @@ pub struct AppearanceSettings {
         default = "default_search_bar_placeholder"
     )]
     pub search_bar_placeholder: String,
-    /// 占位提示对齐方式:left/center/right/auto(auto = 装得下居中、装不下左对齐)
-    #[serde(
-        rename = "search_bar_placeholder_align",
-        default = "default_search_bar_placeholder_align"
-    )]
-    pub search_bar_placeholder_align: String,
-    /// 输入的查询文本是否跟随占位提示对齐(关闭时始终左对齐)
-    #[serde(rename = "search_bar_input_follow_align", default)]
-    pub search_bar_input_follow_align: bool,
 
     // ---- 结果栏 ----
     #[serde(rename = "result_item_height", default = "default_result_item_height")]
@@ -243,10 +225,6 @@ pub struct AppearanceSettings {
     pub bg_image_dark: String,
     #[serde(rename = "bg_size", default = "default_bg_size")]
     pub bg_size: String,
-    #[serde(rename = "bg_position", default = "default_bg_position")]
-    pub bg_position: String,
-    #[serde(rename = "bg_repeat", default = "default_bg_repeat")]
-    pub bg_repeat: String,
     #[serde(rename = "bg_opacity", default = "default_bg_opacity")]
     pub bg_opacity: f64,
 }
@@ -259,8 +237,6 @@ impl Default for AppearanceSettings {
             search_bar_font_ratio: default_search_bar_font_ratio(),
             search_bar_font_family: String::new(),
             search_bar_placeholder: default_search_bar_placeholder(),
-            search_bar_placeholder_align: default_search_bar_placeholder_align(),
-            search_bar_input_follow_align: false,
             result_item_height: default_result_item_height(),
             result_item_font_ratio: default_result_item_font_ratio(),
             result_item_subtitle_font_ratio: default_result_item_subtitle_font_ratio(),
@@ -291,8 +267,6 @@ impl Default for AppearanceSettings {
             bg_image: String::new(),
             bg_image_dark: String::new(),
             bg_size: default_bg_size(),
-            bg_position: default_bg_position(),
-            bg_repeat: default_bg_repeat(),
             bg_opacity: default_bg_opacity(),
         }
     }
@@ -406,71 +380,6 @@ impl Configurable for AppearanceConfigComponent {
             .group(t_key!("appearance-config", "groups.searchBar"))
             .order(13)
             .default("Hello, ZeroLaunch! ヾ(≧▽≦*)o")
-            .build(),
-            SchemaBuilder::select(
-                "search_bar_placeholder_align",
-                t_key!(
-                    "appearance-config",
-                    "fields.search_bar_placeholder_align.label"
-                ),
-                t_key!(
-                    "appearance-config",
-                    "fields.search_bar_placeholder_align.desc"
-                ),
-            )
-            .note(t_key!(
-                "appearance-config",
-                "fields.search_bar_placeholder_align.note"
-            ))
-            .group(t_key!("appearance-config", "groups.searchBar"))
-            .order(14)
-            // 对齐选项标签由 i18n 控制，不直接显示原始枚举值
-            .options_with_labels(&[
-                (
-                    "left",
-                    t_key!(
-                        "appearance-config",
-                        "options.search_bar_placeholder_align.left"
-                    ),
-                ),
-                (
-                    "center",
-                    t_key!(
-                        "appearance-config",
-                        "options.search_bar_placeholder_align.center"
-                    ),
-                ),
-                (
-                    "right",
-                    t_key!(
-                        "appearance-config",
-                        "options.search_bar_placeholder_align.right"
-                    ),
-                ),
-                (
-                    "auto",
-                    t_key!(
-                        "appearance-config",
-                        "options.search_bar_placeholder_align.auto"
-                    ),
-                ),
-            ])
-            .default("left")
-            .build(),
-            SchemaBuilder::boolean(
-                "search_bar_input_follow_align",
-                t_key!(
-                    "appearance-config",
-                    "fields.search_bar_input_follow_align.label"
-                ),
-                t_key!(
-                    "appearance-config",
-                    "fields.search_bar_input_follow_align.desc"
-                ),
-            )
-            .group(t_key!("appearance-config", "groups.searchBar"))
-            .order(15)
-            .default(false)
             .build(),
             // ---- 结果栏 ----
             SchemaBuilder::number(
@@ -639,7 +548,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.window"))
             .order(41)
-            .default(12.0)
+            .default(8.0)
             .min(0.0)
             .max(24.0)
             .step(1.0)
@@ -677,7 +586,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsLight"))
             .order(51)
-            .default("#f5f5f5")
+            .default("#f4f4f4")
             .build(),
             SchemaBuilder::color(
                 "text_primary",
@@ -686,7 +595,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsLight"))
             .order(52)
-            .default("#1a1a1a")
+            .default("#141414")
             .build(),
             SchemaBuilder::color(
                 "text_secondary",
@@ -695,7 +604,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsLight"))
             .order(53)
-            .default("#666666")
+            .default("#6e6e73")
             .build(),
             SchemaBuilder::color(
                 "border_color",
@@ -704,7 +613,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsLight"))
             .order(54)
-            .default("#e5e5e5")
+            .default("#dfdfdf")
             .build(),
             SchemaBuilder::color(
                 "accent_color",
@@ -714,7 +623,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.accent_color.note"))
             .group(t_key!("appearance-config", "groups.colorsLight"))
             .order(55)
-            .default("#2080f0")
+            .default("#d94826")
             .build(),
             SchemaBuilder::color(
                 "hover_color",
@@ -724,7 +633,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.hover_color.note"))
             .group(t_key!("appearance-config", "groups.colorsLight"))
             .order(56)
-            .default("rgba(0,0,0,0.04)")
+            .default("#ebebed")
             .build(),
             // ---- 深色配色 ----
             SchemaBuilder::color(
@@ -734,7 +643,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(60)
-            .default("#1a1a1a")
+            .default("#181818")
             .build(),
             SchemaBuilder::color(
                 "dark_bg_secondary",
@@ -743,7 +652,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(61)
-            .default("#2a2a2a")
+            .default("#121212")
             .build(),
             SchemaBuilder::color(
                 "dark_text_primary",
@@ -752,7 +661,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(62)
-            .default("#e5e5e5")
+            .default("#ececec")
             .build(),
             SchemaBuilder::color(
                 "dark_text_secondary",
@@ -761,7 +670,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(63)
-            .default("#999999")
+            .default("#8a8a8e")
             .build(),
             SchemaBuilder::color(
                 "dark_border_color",
@@ -770,7 +679,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(64)
-            .default("#333333")
+            .default("#2b2b2b")
             .build(),
             SchemaBuilder::color(
                 "dark_accent_color",
@@ -780,7 +689,7 @@ impl Configurable for AppearanceConfigComponent {
             .note(t_key!("appearance-config", "fields.dark_accent_color.note"))
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(65)
-            .default("#4098fc")
+            .default("#e55934")
             .build(),
             SchemaBuilder::color(
                 "dark_hover_color",
@@ -789,7 +698,7 @@ impl Configurable for AppearanceConfigComponent {
             )
             .group(t_key!("appearance-config", "groups.colorsDark"))
             .order(66)
-            .default("rgba(255,255,255,0.06)")
+            .default("#282828")
             .build(),
             // ---- 背景图片 ----
             SchemaBuilder::image(
@@ -831,88 +740,8 @@ impl Configurable for AppearanceConfigComponent {
                     t_key!("appearance-config", "options.bg_size.contain"),
                 ),
                 ("auto", t_key!("appearance-config", "options.bg_size.auto")),
-                (
-                    "100% auto",
-                    t_key!("appearance-config", "options.bg_size.width100"),
-                ),
             ])
             .default("cover")
-            .build(),
-            SchemaBuilder::select(
-                "bg_position",
-                t_key!("appearance-config", "fields.bg_position.label"),
-                t_key!("appearance-config", "fields.bg_position.desc"),
-            )
-            .note(t_key!("appearance-config", "fields.bg_position.note"))
-            .group(t_key!("appearance-config", "groups.background"))
-            .order(73)
-            .options_with_labels(&[
-                (
-                    "center",
-                    t_key!("appearance-config", "options.bg_position.center"),
-                ),
-                (
-                    "top",
-                    t_key!("appearance-config", "options.bg_position.top"),
-                ),
-                (
-                    "bottom",
-                    t_key!("appearance-config", "options.bg_position.bottom"),
-                ),
-                (
-                    "left",
-                    t_key!("appearance-config", "options.bg_position.left"),
-                ),
-                (
-                    "right",
-                    t_key!("appearance-config", "options.bg_position.right"),
-                ),
-                (
-                    "top left",
-                    t_key!("appearance-config", "options.bg_position.top_left"),
-                ),
-                (
-                    "top right",
-                    t_key!("appearance-config", "options.bg_position.top_right"),
-                ),
-                (
-                    "bottom left",
-                    t_key!("appearance-config", "options.bg_position.bottom_left"),
-                ),
-                (
-                    "bottom right",
-                    t_key!("appearance-config", "options.bg_position.bottom_right"),
-                ),
-            ])
-            .default("center")
-            .build(),
-            SchemaBuilder::select(
-                "bg_repeat",
-                t_key!("appearance-config", "fields.bg_repeat.label"),
-                t_key!("appearance-config", "fields.bg_repeat.desc"),
-            )
-            .note(t_key!("appearance-config", "fields.bg_repeat.note"))
-            .group(t_key!("appearance-config", "groups.background"))
-            .order(74)
-            .options_with_labels(&[
-                (
-                    "no-repeat",
-                    t_key!("appearance-config", "options.bg_repeat.no_repeat"),
-                ),
-                (
-                    "repeat",
-                    t_key!("appearance-config", "options.bg_repeat.repeat"),
-                ),
-                (
-                    "repeat-x",
-                    t_key!("appearance-config", "options.bg_repeat.repeat_x"),
-                ),
-                (
-                    "repeat-y",
-                    t_key!("appearance-config", "options.bg_repeat.repeat_y"),
-                ),
-            ])
-            .default("no-repeat")
             .build(),
             SchemaBuilder::number(
                 "bg_opacity",
@@ -920,7 +749,7 @@ impl Configurable for AppearanceConfigComponent {
                 t_key!("appearance-config", "fields.bg_opacity.desc"),
             )
             .group(t_key!("appearance-config", "groups.background"))
-            .order(75)
+            .order(73)
             .default(1.0)
             .min(0.0)
             .max(1.0)
@@ -952,18 +781,6 @@ impl Configurable for AppearanceConfigComponent {
                 return Err(ConfigError::ValidationFailed(format!(
                     "Invalid theme value: {}",
                     theme
-                )));
-            }
-        }
-        // 搜索栏占位提示对齐
-        if let Some(align) = settings
-            .get("search_bar_placeholder_align")
-            .and_then(|v| v.as_str())
-        {
-            if !["left", "center", "right", "auto"].contains(&align) {
-                return Err(ConfigError::ValidationFailed(format!(
-                    "Invalid search_bar_placeholder_align value: {}",
-                    align
                 )));
             }
         }
@@ -1012,40 +829,12 @@ impl Configurable for AppearanceConfigComponent {
                 )));
             }
         }
-        // 背景图片 CSS 属性枚举校验
-        let bg_size_opts = ["cover", "contain", "auto", "100% auto"];
+        // 背景图片缩放枚举校验
+        let bg_size_opts = ["cover", "contain", "auto"];
         if let Some(v) = settings.get("bg_size").and_then(|v| v.as_str()) {
             if !bg_size_opts.contains(&v) {
                 return Err(ConfigError::ValidationFailed(format!(
                     "Invalid bgSize value: {}",
-                    v
-                )));
-            }
-        }
-        let bg_position_opts = [
-            "center",
-            "top",
-            "bottom",
-            "left",
-            "right",
-            "top left",
-            "top right",
-            "bottom left",
-            "bottom right",
-        ];
-        if let Some(v) = settings.get("bg_position").and_then(|v| v.as_str()) {
-            if !bg_position_opts.contains(&v) {
-                return Err(ConfigError::ValidationFailed(format!(
-                    "Invalid bgPosition value: {}",
-                    v
-                )));
-            }
-        }
-        let bg_repeat_opts = ["no-repeat", "repeat", "repeat-x", "repeat-y"];
-        if let Some(v) = settings.get("bg_repeat").and_then(|v| v.as_str()) {
-            if !bg_repeat_opts.contains(&v) {
-                return Err(ConfigError::ValidationFailed(format!(
-                    "Invalid bgRepeat value: {}",
                     v
                 )));
             }
@@ -1101,5 +890,153 @@ fn build_appearance_config(_ctx: &InventoryContext) -> std::sync::Arc<dyn Config
         component_id: "appearance-config",
         priority: 20,
         factory: build_appearance_config,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn defaults_use_monochrome_ink_and_vermilion_palette() {
+        let s = AppearanceSettings::default();
+        assert_eq!(s.window_corner_radius, 8.0);
+        assert_eq!(s.bg_primary, "#ffffff");
+        assert_eq!(s.bg_secondary, "#f4f4f4");
+        assert_eq!(s.text_primary, "#141414");
+        assert_eq!(s.text_secondary, "#6e6e73");
+        assert_eq!(s.border_color, "#dfdfdf");
+        assert_eq!(s.accent_color, "#d94826");
+        assert_eq!(s.hover_color, "#ebebed");
+
+        assert_eq!(s.dark_bg_primary, "#181818");
+        assert_eq!(s.dark_bg_secondary, "#121212");
+        assert_eq!(s.dark_text_primary, "#ececec");
+        assert_eq!(s.dark_text_secondary, "#8a8a8e");
+        assert_eq!(s.dark_border_color, "#2b2b2b");
+        assert_eq!(s.dark_accent_color, "#e55934");
+        assert_eq!(s.dark_hover_color, "#282828");
+    }
+
+    #[test]
+    fn schema_excludes_removed_css_fields_and_width100() {
+        let schema = AppearanceConfigComponent::new().setting_schema();
+        let keys: Vec<&str> = schema.iter().map(|d| d.key.as_str()).collect();
+        for removed in [
+            "search_bar_placeholder_align",
+            "search_bar_input_follow_align",
+            "bg_position",
+            "bg_repeat",
+        ] {
+            assert!(
+                !keys.contains(&removed),
+                "obsolete CSS field {removed} should be removed from schema"
+            );
+        }
+
+        let bg_size = schema
+            .iter()
+            .find(|d| d.key == "bg_size")
+            .expect("bg_size field should exist");
+        let opts: Vec<String> = match &bg_size.schema.kind {
+            zerolaunch_plugin_api::config::SchemaKind::String { enum_values, .. } => {
+                enum_values.clone()
+            }
+            other => panic!("bg_size should be string enum, got {other:?}"),
+        };
+        assert_eq!(opts, vec!["cover", "contain", "auto"]);
+    }
+
+    #[tokio::test]
+    async fn validation_rejects_removed_bg_size_option() {
+        let comp = AppearanceConfigComponent::new();
+        assert!(comp
+            .validate_settings(&json!({ "bg_size": "100% auto" }))
+            .await
+            .is_err());
+        for valid in ["cover", "contain", "auto"] {
+            assert!(comp
+                .validate_settings(&json!({ "bg_size": valid }))
+                .await
+                .is_ok());
+        }
+    }
+
+    #[test]
+    fn locale_files_have_new_settings_keys_and_no_removed_appearance_keys() {
+        let locales_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+        let required_paths: &[&[&str]] = &[
+            &["settings", "filterPlaceholder"],
+            &["settings", "unsavedIndicator"],
+            &["settings", "themeShort", "system"],
+            &["settings", "themeShort", "light"],
+            &["settings", "themeShort", "dark"],
+            &["settings", "sidebar", "groupCore"],
+            &["settings", "sidebar", "groupExtensions"],
+            &["settings", "sidebar", "groupSystem"],
+        ];
+        let removed_paths: &[&[&str]] = &[
+            &[
+                "components",
+                "appearance-config",
+                "options",
+                "search_bar_placeholder_align",
+            ],
+            &["components", "appearance-config", "options", "bg_position"],
+            &["components", "appearance-config", "options", "bg_repeat"],
+            &[
+                "components",
+                "appearance-config",
+                "options",
+                "bg_size",
+                "width100",
+            ],
+            &[
+                "components",
+                "appearance-config",
+                "fields",
+                "search_bar_placeholder_align",
+            ],
+            &[
+                "components",
+                "appearance-config",
+                "fields",
+                "search_bar_input_follow_align",
+            ],
+            &["components", "appearance-config", "fields", "bg_position"],
+            &["components", "appearance-config", "fields", "bg_repeat"],
+        ];
+
+        for file in ["zh-Hans.json", "zh-Hant.json", "en.json"] {
+            let content = std::fs::read_to_string(locales_dir.join(file))
+                .unwrap_or_else(|e| panic!("failed to read {file}: {e}"));
+            let json: serde_json::Value = serde_json::from_str(&content)
+                .unwrap_or_else(|e| panic!("failed to parse {file}: {e}"));
+            for path in required_paths {
+                let mut cur = &json;
+                for seg in *path {
+                    cur = cur
+                        .get(*seg)
+                        .unwrap_or_else(|| panic!("{file} missing key {:?}", path));
+                }
+                assert!(
+                    cur.as_str().is_some_and(|s| !s.trim().is_empty()),
+                    "{file} key {:?} should be non-empty string",
+                    path
+                );
+            }
+            for path in removed_paths {
+                let mut cur = Some(&json);
+                for seg in *path {
+                    cur = cur.and_then(|v| v.get(*seg));
+                }
+                assert!(
+                    cur.is_none(),
+                    "{file} still contains removed obsolete key {:?}",
+                    path
+                );
+            }
+        }
     }
 }

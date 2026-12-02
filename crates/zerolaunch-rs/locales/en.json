@@ -118,7 +118,17 @@
       "pluginMarket": "Plugin Market",
       "debug": "Debug Tools",
       "about": "About",
-      "assistant": "Ask AI"
+      "assistant": "Ask AI",
+      "groupCore": "Core",
+      "groupExtensions": "Extensions",
+      "groupSystem": "System"
+    },
+    "filterPlaceholder": "Filter settings…",
+    "unsavedIndicator": "Unsaved changes",
+    "themeShort": {
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
     },
     "general": "General",
     "searchPipeline": "Search Pipeline",
@@ -525,34 +535,10 @@
           "light": "Light",
           "dark": "Dark"
         },
-        "search_bar_placeholder_align": {
-          "left": "Left",
-          "center": "Center",
-          "right": "Right",
-          "auto": "Auto"
-        },
         "bg_size": {
           "cover": "Cover (fill)",
           "contain": "Contain (fit)",
-          "auto": "Original size",
-          "width100": "Full width"
-        },
-        "bg_position": {
-          "center": "Center",
-          "top": "Top",
-          "bottom": "Bottom",
-          "left": "Left",
-          "right": "Right",
-          "top_left": "Top left",
-          "top_right": "Top right",
-          "bottom_left": "Bottom left",
-          "bottom_right": "Bottom right"
-        },
-        "bg_repeat": {
-          "no_repeat": "No repeat",
-          "repeat": "Repeat (tile)",
-          "repeat_x": "Repeat horizontally",
-          "repeat_y": "Repeat vertically"
+          "auto": "Original size"
         }
       },
       "fields": {
@@ -578,15 +564,6 @@
           "label": "Search bar placeholder",
           "desc": "The grey hint text shown while the search bar is empty",
           "note": "Only shown for normal search; entering parameter mode replaces it with a fixed parameter hint"
-        },
-        "search_bar_placeholder_align": {
-          "label": "Placeholder alignment",
-          "desc": "Alignment of the placeholder text (Auto: centered when it fits, left aligned when it does not fit)",
-          "note": "When it does not fit, the overflow is clipped with no ellipsis"
-        },
-        "search_bar_input_follow_align": {
-          "label": "Input text follows alignment",
-          "desc": "When enabled the typed query uses the same alignment as the placeholder (Auto is treated as center); when disabled it stays left aligned"
         },
         "result_item_height": {
           "label": "Result item height",
@@ -723,16 +700,6 @@
           "label": "Background size",
           "desc": "How the background image is scaled",
           "note": "Cover crops the edges, contain may leave blank space; has no effect without a background image"
-        },
-        "bg_position": {
-          "label": "Background position",
-          "desc": "Where the background image is anchored in the window",
-          "note": "Decides which part of the image is shown when it does not fill the window; has no effect without a background image"
-        },
-        "bg_repeat": {
-          "label": "Background repeat",
-          "desc": "How the background image is tiled",
-          "note": "Whether to keep tiling when the image is smaller than the window; has no effect without a background image"
         },
         "bg_opacity": {
           "label": "Background opacity",

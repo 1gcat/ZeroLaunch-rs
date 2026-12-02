@@ -118,7 +118,17 @@
       "pipeline": "搜索管道",
       "debug": "调试工具",
       "about": "关于",
-      "assistant": "问 AI"
+      "assistant": "问 AI",
+      "groupCore": "基础",
+      "groupExtensions": "扩展",
+      "groupSystem": "系统"
+    },
+    "filterPlaceholder": "筛选设置…",
+    "unsavedIndicator": "有未保存的更改",
+    "themeShort": {
+      "system": "系统",
+      "light": "浅色",
+      "dark": "深色"
     },
     "general": "常规",
     "searchPipeline": "搜索管道",
@@ -525,34 +535,10 @@
           "light": "浅色",
           "dark": "深色"
         },
-        "search_bar_placeholder_align": {
-          "left": "左对齐",
-          "center": "居中",
-          "right": "右对齐",
-          "auto": "自适应"
-        },
         "bg_size": {
           "cover": "覆盖（铺满）",
           "contain": "完整显示",
-          "auto": "原始尺寸",
-          "width100": "宽度撑满"
-        },
-        "bg_position": {
-          "center": "居中",
-          "top": "顶部",
-          "bottom": "底部",
-          "left": "左侧",
-          "right": "右侧",
-          "top_left": "左上",
-          "top_right": "右上",
-          "bottom_left": "左下",
-          "bottom_right": "右下"
-        },
-        "bg_repeat": {
-          "no_repeat": "不重复",
-          "repeat": "平铺重复",
-          "repeat_x": "水平重复",
-          "repeat_y": "垂直重复"
+          "auto": "原始尺寸"
         }
       },
       "fields": {
@@ -578,15 +564,6 @@
           "label": "搜索栏占位符",
           "desc": "搜索栏空着时显示的灰色提示文字",
           "note": "只在普通搜索下显示；进入参数模式后会换成固定的参数提示"
-        },
-        "search_bar_placeholder_align": {
-          "label": "占位符对齐",
-          "desc": "搜索栏提示文本的对齐方式（自适应：装得下居中，装不下左对齐）",
-          "note": "装不下时直接裁掉超出部分，不会显示省略号"
-        },
-        "search_bar_input_follow_align": {
-          "label": "输入文本跟随对齐",
-          "desc": "开启后输入的查询文本与占位符使用相同对齐方式（自适应按居中处理），关闭时始终左对齐"
         },
         "result_item_height": {
           "label": "结果项高度",
@@ -723,16 +700,6 @@
           "label": "背景尺寸",
           "desc": "背景图的缩放方式",
           "note": "覆盖会裁掉边缘、完整显示可能留白；没设背景图时不生效"
-        },
-        "bg_position": {
-          "label": "背景位置",
-          "desc": "背景图贴在窗口的哪个位置",
-          "note": "图没铺满时决定露出图的哪一块；没设背景图时不生效"
-        },
-        "bg_repeat": {
-          "label": "背景重复",
-          "desc": "背景图的平铺方式",
-          "note": "图比窗口小时要不要接着铺；没设背景图时不生效"
         },
         "bg_opacity": {
           "label": "背景不透明度",

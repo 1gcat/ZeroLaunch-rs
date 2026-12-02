@@ -118,7 +118,17 @@
       "pluginMarket": "插件市集",
       "debug": "除錯工具",
       "about": "關於",
-      "assistant": "問 AI"
+      "assistant": "問 AI",
+      "groupCore": "基礎",
+      "groupExtensions": "擴充",
+      "groupSystem": "系統"
+    },
+    "filterPlaceholder": "篩選設定…",
+    "unsavedIndicator": "有未儲存的變更",
+    "themeShort": {
+      "system": "系統",
+      "light": "淺色",
+      "dark": "深色"
     },
     "general": "常規",
     "searchPipeline": "搜尋管道",
@@ -525,34 +535,10 @@
           "light": "淺色",
           "dark": "深色"
         },
-        "search_bar_placeholder_align": {
-          "left": "左對齊",
-          "center": "置中",
-          "right": "右對齊",
-          "auto": "自適應"
-        },
         "bg_size": {
           "cover": "覆蓋（鋪滿）",
           "contain": "完整顯示",
-          "auto": "原始尺寸",
-          "width100": "寬度撐滿"
-        },
-        "bg_position": {
-          "center": "置中",
-          "top": "頂部",
-          "bottom": "底部",
-          "left": "左側",
-          "right": "右側",
-          "top_left": "左上",
-          "top_right": "右上",
-          "bottom_left": "左下",
-          "bottom_right": "右下"
-        },
-        "bg_repeat": {
-          "no_repeat": "不重複",
-          "repeat": "平鋪重複",
-          "repeat_x": "水平重複",
-          "repeat_y": "垂直重複"
+          "auto": "原始尺寸"
         }
       },
       "fields": {
@@ -578,15 +564,6 @@
           "label": "搜尋欄佔位符",
           "desc": "搜尋欄留空時顯示的灰色提示文字",
           "note": "只在一般搜尋下顯示；進入參數模式後會換成固定的參數提示"
-        },
-        "search_bar_placeholder_align": {
-          "label": "佔位符對齊",
-          "desc": "搜尋欄提示文本的對齊方式（自適應：裝得下置中，裝不下左對齊）",
-          "note": "裝不下時直接裁掉超出部分，不會顯示省略號"
-        },
-        "search_bar_input_follow_align": {
-          "label": "輸入文字跟隨對齊",
-          "desc": "開啟後輸入的查詢文字與佔位符使用相同對齊方式（自適應按置中處理），關閉時一律左對齊"
         },
         "result_item_height": {
           "label": "結果項高度",
@@ -723,16 +700,6 @@
           "label": "背景尺寸",
           "desc": "背景圖片的縮放方式",
           "note": "覆蓋會裁掉邊緣、完整顯示可能留白；沒設背景圖片時不生效"
-        },
-        "bg_position": {
-          "label": "背景位置",
-          "desc": "背景圖片貼在視窗的哪個位置",
-          "note": "圖沒鋪滿時決定露出圖的哪一塊；沒設背景圖片時不生效"
-        },
-        "bg_repeat": {
-          "label": "背景重複",
-          "desc": "背景圖片的平鋪方式",
-          "note": "圖比視窗小時要不要接著鋪；沒設背景圖片時不生效"
         },
         "bg_opacity": {
           "label": "背景不透明度",
