@@ -18,10 +18,12 @@ mod tray;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::base::Root;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{
-    point, px, size, App, AppContext as _, Bounds, TitlebarOptions, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowKind, WindowOptions,
+    point, px, size, transparent_black, App, AppContext as _, Bounds, Styled as _,
+    TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind,
+    WindowOptions,
 };
 use zerolaunch_platform_windows::{
     acquire_single_instance, exe_dir, start_system_theme_monitor, windows_platform_services,
@@ -208,8 +210,9 @@ fn open_search_window(
     let state_for_view = state.clone();
     let host_for_view = host.clone();
     let plugin_ui_for_view = plugin_ui.clone();
-    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-        cx.new(|cx| {
+    // 直接构造透明 Root，覆写 `gpui-component` 默认根表面实心背景色，避免在 G2 连续圆角外露出四个实心方角。
+    let opened = cx.open_window(options, move |window, cx| {
+        let view = cx.new(|cx| {
             SearchView::new(
                 state_for_view,
                 host_for_view,
@@ -218,10 +221,11 @@ fn open_search_window(
                 window,
                 cx,
             )
-        })
+        });
+        cx.new(|cx| Root::new(view, window, cx).bg(transparent_black()))
     });
 
-    let Ok((handle, _view)) = opened else {
+    let Ok(handle) = opened else {
         tracing::error!("打开 GPUI 搜索窗口失败");
         return;
     };

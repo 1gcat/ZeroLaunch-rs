@@ -7,17 +7,32 @@ fn main() {
     println!("cargo:rustc-link-arg=/STACK:16777216");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    let profile_dir = out_dir
-        .ancestors()
-        .nth(3)
-        .expect("target profile directory")
-        .to_path_buf();
+    let profile_dir = resolve_profile_dir(&out_dir);
 
     copy_json_locales(
         &manifest.join("../crates/zerolaunch-rs/locales"),
         &profile_dir.join("locales"),
     );
     copy_directory(&manifest.join("icons"), &profile_dir.join("icons"));
+}
+
+/// 从 Cargo `OUT_DIR` 解析实际的 profile 产物目录（如 `target/debug` 或 `target/release`）。
+///
+/// 兼容旧版 Cargo（`target/<profile>/build/<crate>-<hash>/out`）与 Cargo 1.100+
+/// （`target/<profile>/build/<crate>/<hash>/out`）的目录层级差异。
+fn resolve_profile_dir(out_dir: &Path) -> PathBuf {
+    out_dir
+        .ancestors()
+        .find(|dir| dir.file_name().and_then(|name| name.to_str()) == Some("build"))
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| {
+            out_dir
+                .ancestors()
+                .nth(3)
+                .expect("target profile directory")
+                .to_path_buf()
+        })
 }
 
 /// 复制三种界面语言到目标目录。

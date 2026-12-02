@@ -267,10 +267,12 @@ impl SettingsView {
                         div()
                             .id(format!("sidebar-theme-{mode}"))
                             .flex_1()
+                            .min_w_0()
                             .h(px(26.0))
                             .flex()
                             .items_center()
                             .justify_center()
+                            .truncate()
                             .text_size(px(11.5))
                             .when(idx > 0, |this| this.border_l_1().border_color(border))
                             .when(active, |this| {
@@ -1023,15 +1025,23 @@ impl SettingsView {
         let mut row = h_flex().gap(px(6.0)).items_center();
         if self.fonts_loaded(&source) {
             let select = self.font_select(&path, &source, &value, read_only, window, cx);
+            let placeholder = self.tr("components.appearance-config.options.theme.system");
             let box_el = if inline_row {
-                div()
-                    .w(px(210.0))
-                    .child(Select::new(&select).small().w_full().disabled(read_only))
+                div().w(px(210.0)).child(
+                    Select::new(&select)
+                        .placeholder(placeholder)
+                        .small()
+                        .w_full()
+                        .disabled(read_only),
+                )
             } else {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Select::new(&select).small().w_full().disabled(read_only))
+                div().flex_1().min_w_0().child(
+                    Select::new(&select)
+                        .placeholder(placeholder)
+                        .small()
+                        .w_full()
+                        .disabled(read_only),
+                )
             };
             row = row.child(box_el);
         } else if self.font_failed(&source) {
