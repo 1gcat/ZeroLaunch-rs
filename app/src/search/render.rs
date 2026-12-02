@@ -1,9 +1,8 @@
-//! 搜索主窗口的 GPUI 渲染。
+//! 搜索主窗口的 GPUI 渲染（纯墨灰阶 × 朱砂红，支持 `appearance-config` 独立配色与背景图）。
 
-use gpui_kit::base::{Selectable as _, StyledExt as _};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, img, px, AnyElement, FontWeight, ImageSource, InteractiveElement as _, IntoElement,
@@ -25,46 +24,112 @@ impl Render for SearchView {
         _window: &mut Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl IntoElement {
+        let palette = self.palette;
         let immersive = self.mode == Mode::PluginImmersive;
+        let collapsed = self.is_collapsed();
+
+        let bg_fit = self.metrics.bg_object_fit();
+        let bg_opacity = self.metrics.bg_opacity;
+
         div()
             .id("search-root")
+            .relative()
             .flex()
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
+            .bg(palette.bg_primary)
+            .text_color(palette.text_primary)
             .border_1()
-            .border_color(cx.theme().border)
+            .border_color(palette.border)
             .rounded(px(self.metrics.corner_radius))
             .capture_key_down(cx.listener(Self::handle_key))
-            .when(immersive, |this| this.child(self.render_immersive(cx)))
-            .when(!immersive, |this| {
-                this.child(self.render_search_bar(cx))
-                    .child(self.render_body(cx))
-                    .child(self.render_footer(cx))
+            .when_some(self.bg_image.clone(), move |this, image| {
+                this.child(
+                    img(ImageSource::Image(image))
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(bg_fit)
+                        .opacity(bg_opacity),
+                )
             })
+            .child(
+                v_flex()
+                    .relative()
+                    .size_full()
+                    .min_h_0()
+                    .when(immersive, |this| this.child(self.render_immersive(cx)))
+                    .when(!immersive, |this| {
+                        this.child(self.render_search_bar(!collapsed, cx))
+                            .when(!collapsed, |this| {
+                                this.child(self.render_body(cx))
+                                    .child(self.render_footer(cx))
+                            })
+                    }),
+            )
     }
 }
 
 impl SearchView {
-    /// 搜索栏：前缀、输入框与状态提示。
-    fn render_search_bar(&self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+    /// 顶部输入区：行内参数触发词标签、无框输入框、错误或等宽计数。
+    fn render_search_bar(&self, has_body: bool, _cx: &mut gpui_kit::Context<Self>) -> AnyElement {
+        let palette = self.palette;
+        let search_font = self.metrics.search_bar_font_family.clone();
+        let inline_trigger = (self.mode == Mode::InlineParam)
+            .then(|| self.inline.as_ref().map(|s| s.trigger_keyword.clone()))
+            .flatten()
+            .filter(|s| !s.is_empty());
+        let count_text = (self.mode == Mode::Search
+            && self.exclude.is_none()
+            && !self.results.is_empty()
+            && self.status.is_none())
+        .then(|| self.results.len().to_string());
+
         h_flex()
             .h(px(self.metrics.search_bar_height))
             .flex_shrink_0()
-            .px(px(24.0))
-            .gap_3()
+            .px(px(16.0))
+            .gap(px(10.0))
+            .items_center()
+            .when(has_body, |this| {
+                this.border_b_1().border_color(palette.border)
+            })
+            .when_some(inline_trigger, |this, trigger| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(7.0))
+                        .py(px(3.0))
+                        .rounded(px(4.0))
+                        .bg(palette.bg_secondary)
+                        .border_1()
+                        .border_color(palette.border)
+                        .font_family("Consolas")
+                        .text_size(px(12.0))
+                        .text_color(palette.text_primary)
+                        .child(trigger),
+                )
+            })
             .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.input)
-                        .appearance(false)
-                        .cleanable(false)
-                        .text_size(px(22.0))
-                        .h_full()
-                        .w_full(),
-                ),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .text_color(palette.text_primary)
+                    .when(!search_font.is_empty(), |this| {
+                        this.font_family(search_font)
+                    })
+                    .child(
+                        Input::new(&self.input)
+                            .appearance(false)
+                            .cleanable(false)
+                            .text_size(px(self.metrics.search_bar_font_size))
+                            .h_full()
+                            .w_full(),
+                    ),
             )
             .when_some(self.status.clone(), |this, status| {
                 this.child(
@@ -72,14 +137,24 @@ impl SearchView {
                         .max_w(px(260.0))
                         .truncate()
                         .text_size(px(12.0))
-                        .text_color(theme.danger)
+                        .text_color(palette.danger)
                         .child(status),
+                )
+            })
+            .when_some(count_text, |this, count| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family("Consolas")
+                        .text_size(px(11.5))
+                        .text_color(palette.text_secondary)
+                        .child(count),
                 )
             })
             .into_any_element()
     }
 
-    /// 主内容区：排除选择器 / 参数面板 / 插件面板 / 结果列表。
+    /// 主内容区：排除选择器 / 参数面板 / 插件面板 / 行内参数提示 / 结果列表。
     fn render_body(&self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
         if let Some(exclude) = &self.exclude {
             return self.render_exclude(exclude, cx);
@@ -90,11 +165,48 @@ impl SearchView {
         if let Some(panel) = &self.panel {
             return self.render_panel(panel, cx);
         }
+        if let Some(inline) = &self.inline {
+            if self.mode == Mode::InlineParam {
+                return self.render_inline_hint(inline, cx);
+            }
+        }
         self.render_results(cx)
+    }
+
+    /// 行内参数输入提示区。
+    fn render_inline_hint(
+        &self,
+        inline: &super::model::InlineState,
+        _cx: &mut gpui_kit::Context<Self>,
+    ) -> AnyElement {
+        let palette = self.palette;
+        let hint = tr(&self.state, "search.paramCountHint")
+            .replace("{n}", &inline.user_arg_count.to_string());
+        h_flex()
+            .flex_1()
+            .min_h_0()
+            .px(px(16.0))
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(palette.text_secondary)
+                    .child(hint),
+            )
+            .child(
+                div()
+                    .font_family("Consolas")
+                    .text_size(px(11.5))
+                    .text_color(palette.text_secondary)
+                    .child("Enter  ·  Esc"),
+            )
+            .into_any_element()
     }
 
     /// 渲染候选列表。
     fn render_results(&self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
+        let palette = self.palette;
         if self.results.is_empty() {
             let message = if self.query.is_empty() {
                 tr(&self.state, "search.typeToSearch")
@@ -104,9 +216,12 @@ impl SearchView {
             return div()
                 .flex_1()
                 .min_h_0()
-                .p_4()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(16.0))
                 .text_size(px(13.0))
-                .text_color(cx.theme().muted_foreground)
+                .text_color(palette.text_secondary)
                 .child(message)
                 .into_any_element();
         }
@@ -121,31 +236,35 @@ impl SearchView {
             .id("results-scroll")
             .flex_1()
             .min_h_0()
-            .my(px(8.0))
-            .px(px(12.0))
+            .p(px(6.0))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .v_flex()
+            .gap(px(2.0))
             .children(rows)
             .into_any_element()
     }
 
-    /// 单条候选：图标、标题/副标题、当前动作提示。
+    /// 单条候选：真实图标、标题/副标题、中性选中底与右侧等宽 `Enter` 提示。
     fn render_item(
         &self,
         index: usize,
         item: &SearchItem,
         cx: &mut gpui_kit::Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let palette = self.palette;
         let selected = index == self.selected;
         let icon_size = px(self.metrics.icon_size);
+        let item_font = self.metrics.result_item_font_family.clone();
+        let show_subtitle = self.metrics.show_subtitle && !item.subtitle.is_empty();
+
         let icon = item
             .icon
             .clone()
             .map(|image| {
                 img(ImageSource::Image(image))
                     .size(icon_size)
+                    .rounded(px(4.0))
                     .object_fit(ObjectFit::Contain)
                     .into_any_element()
             })
@@ -156,25 +275,31 @@ impl SearchView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.0))
-                    .bg(theme.muted)
-                    .text_color(theme.muted_foreground)
-                    .text_size(px(14.0))
+                    .rounded(px(4.0))
+                    .bg(palette.bg_secondary)
+                    .border_1()
+                    .border_color(palette.border)
+                    .text_color(palette.text_secondary)
+                    .text_size(px((self.metrics.icon_size * 0.44).clamp(11.0, 16.0)))
+                    .font_weight(FontWeight::MEDIUM)
                     .child(letter)
                     .into_any_element()
             });
+
         h_flex()
             .id(("result", item.id))
             .h(px(self.metrics.item_height))
-            .mb(px(2.0))
-            .px(px(16.0))
-            .gap(px(16.0))
-            .rounded(px(10.0))
+            .px(px(10.0))
+            .gap(px(12.0))
+            .items_center()
+            .rounded(px(5.0))
+            .when(!item_font.is_empty(), |this| this.font_family(item_font))
             .when(selected, |this| {
-                this.bg(theme.muted).text_color(theme.foreground)
+                this.bg(palette.hover_bg).text_color(palette.text_primary)
             })
             .when(!selected, |this| {
-                this.hover(|style| style.bg(theme.list_hover))
+                this.text_color(palette.text_primary)
+                    .hover(move |style| style.bg(palette.row_hover))
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -196,29 +321,44 @@ impl SearchView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .gap(px(1.0))
                     .child(
                         div()
                             .truncate()
                             .text_size(px(self.metrics.title_size))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
                             .child(item.title.clone()),
                     )
-                    .when(!item.subtitle.is_empty(), |this| {
+                    .when(show_subtitle, |this| {
                         this.child(
                             div()
                                 .truncate()
                                 .text_size(px(self.metrics.subtitle_size))
-                                .text_color(theme.muted_foreground)
+                                .text_color(palette.text_secondary)
                                 .child(item.subtitle.clone()),
                         )
                     }),
             )
+            .when(selected, |this| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family("Consolas")
+                        .text_size(px(11.0))
+                        .text_color(palette.text_secondary)
+                        .child("Enter"),
+                )
+            })
             .into_any_element()
     }
 
     /// 参数面板：逐字段输入与提交提示。
-    fn render_params(&self, params: &ParamState, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+    fn render_params(&self, params: &ParamState, _cx: &mut gpui_kit::Context<Self>) -> AnyElement {
+        let palette = self.palette;
         let hint = if params.invalid {
             tr(&self.state, "search.paramIncomplete")
         } else if params.fields.len() > 1 {
@@ -232,38 +372,50 @@ impl SearchView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .p_4()
-            .gap_3()
+            .px(px(16.0))
+            .py(px(12.0))
+            .gap(px(10.0))
             .overflow_y_scroll()
             .when(!params.candidate_title.is_empty(), |this| {
                 this.child(
                     div()
+                        .pb(px(8.0))
+                        .border_b_1()
+                        .border_color(palette.border)
                         .text_size(px(13.0))
-                        .text_color(theme.muted_foreground)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.text_primary)
                         .child(params.candidate_title.clone()),
                 )
             })
             .children(params.fields.iter().enumerate().map(|(index, field)| {
+                let invalid = index == params.focused && params.invalid;
                 v_flex()
-                    .gap_1()
+                    .gap(px(4.0))
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(theme.muted_foreground)
+                            .text_color(palette.text_secondary)
                             .child(field.label.clone()),
                     )
-                    .child(div().h(px(40.0)).child(Input::new(&field.input).w_full()))
-                    .when(index == params.focused && params.invalid, |this| {
-                        this.border_1().border_color(theme.danger).rounded(px(6.0))
-                    })
+                    .child(
+                        div()
+                            .h(px(34.0))
+                            .rounded(px(4.0))
+                            .when(invalid, |this| {
+                                this.border_1().border_color(palette.danger)
+                            })
+                            .child(Input::new(&field.input).w_full()),
+                    )
             }))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .pt(px(2.0))
+                    .text_size(px(11.5))
                     .text_color(if params.invalid {
-                        theme.danger
+                        palette.danger
                     } else {
-                        theme.muted_foreground
+                        palette.text_secondary
                     })
                     .child(hint),
             )
@@ -276,87 +428,135 @@ impl SearchView {
         exclude: &super::model::ExcludeState,
         cx: &mut gpui_kit::Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let palette = self.palette;
         let kinds = super::model::available_exclude_kinds(&exclude.options);
         v_flex()
             .flex_1()
             .min_h_0()
-            .p_4()
-            .gap_3()
+            .px(px(16.0))
+            .py(px(12.0))
+            .gap(px(8.0))
             .child(
                 div()
-                    .text_size(px(14.0))
+                    .pb(px(8.0))
+                    .border_b_1()
+                    .border_color(palette.border)
+                    .text_size(px(13.5))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.text_primary)
                     .child(format!(
                         "{}: {}",
                         tr(&self.state, "search.hideResult"),
                         exclude.title
                     )),
             )
-            .children(kinds.into_iter().map(|kind| {
-                let selected = kind == exclude.kind;
-                let label = exclude_kind_label(kind, &self.state);
-                Button::new(format!("exclude-kind-{}", exclusion_key(&kind)))
-                    .ghost()
-                    .small()
-                    .selected(selected)
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(exclude) = this.exclude.as_mut() {
-                            exclude.kind = kind;
-                        }
-                        cx.notify();
-                    }))
-            }))
+            .child(
+                v_flex()
+                    .gap(px(2.0))
+                    .children(kinds.into_iter().map(|kind| {
+                        let selected = kind == exclude.kind;
+                        let label = exclude_kind_label(kind, &self.state);
+                        h_flex()
+                            .id(format!("exclude-kind-{}", exclusion_key(&kind)))
+                            .h(px(34.0))
+                            .px(px(10.0))
+                            .rounded(px(5.0))
+                            .items_center()
+                            .justify_between()
+                            .when(selected, |this| {
+                                this.bg(palette.hover_bg)
+                                    .text_color(palette.text_primary)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(!selected, |this| {
+                                this.text_color(palette.text_secondary)
+                                    .hover(move |style| style.bg(palette.row_hover))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(exclude) = this.exclude.as_mut() {
+                                    exclude.kind = kind;
+                                }
+                                cx.notify();
+                            }))
+                            .child(div().text_size(px(13.0)).child(label))
+                            .when(selected, |this| {
+                                this.child(
+                                    div()
+                                        .font_family("Consolas")
+                                        .text_size(px(11.5))
+                                        .text_color(palette.accent)
+                                        .child("✓"),
+                                )
+                            })
+                    })),
+            )
             .when(exclude.kind == ExclusionKind::Contains, |this| {
                 this.child(
-                    v_flex().gap_1().child(
-                        div()
-                            .h(px(40.0))
-                            .child(Input::new(&exclude.keyword).w_full()),
-                    ),
+                    div()
+                        .h(px(34.0))
+                        .child(Input::new(&exclude.keyword).w_full()),
                 )
             })
             .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme.muted_foreground)
-                    .child(tr(&self.state, "search.excludeAdvancedHint")),
+                h_flex()
+                    .pt(px(4.0))
+                    .justify_between()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(palette.text_secondary)
+                            .child(tr(&self.state, "search.excludeAdvancedHint")),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .font_family("Consolas")
+                            .text_size(px(11.0))
+                            .text_color(palette.text_secondary)
+                            .child("Enter · Esc"),
+                    ),
             )
             .into_any_element()
     }
 
-    /// 插件面板容器：内置 calculator/translator 做轻量渲染，其他显示数据摘要。
+    /// 插件面板容器：内置 calculator/translator 做克制排版，第三方宿主视图纯净挂载。
     fn render_panel(
         &self,
         panel: &super::model::PanelState,
         cx: &mut gpui_kit::Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let palette = self.palette;
         v_flex()
             .flex_1()
             .min_h_0()
-            .p_4()
-            .gap_3()
             .when(self.mode == Mode::PluginImmersive, |this| {
                 this.child(
                     h_flex()
-                        .gap_2()
+                        .px(px(16.0))
+                        .py(px(10.0))
+                        .gap(px(8.0))
+                        .items_center()
+                        .border_b_1()
+                        .border_color(palette.border)
+                        .bg(palette.bg_secondary)
                         .child(
                             div()
-                                .px_2()
-                                .py_1()
-                                .rounded(px(4.0))
-                                .bg(theme.accent)
-                                .text_color(theme.accent_foreground)
-                                .text_size(px(12.0))
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.text_primary)
                                 .child(panel.panel_type.clone()),
                         )
                         .when_some(panel.plugin_id.clone(), |this, plugin_id| {
                             this.child(
                                 div()
+                                    .font_family("Consolas")
                                     .text_size(px(11.0))
-                                    .text_color(theme.muted_foreground)
+                                    .text_color(palette.text_secondary)
                                     .child(plugin_id),
                             )
                         }),
@@ -367,25 +567,51 @@ impl SearchView {
                     .id("panel-body")
                     .flex_1()
                     .min_h_0()
+                    .px(px(16.0))
+                    .py(px(14.0))
                     .overflow_y_scroll()
                     .child(self.render_panel_data(panel, cx)),
             )
             .when(!panel.actions.is_empty(), |this| {
                 this.child(
                     h_flex()
-                        .gap_2()
+                        .h(px(36.0))
+                        .flex_shrink_0()
+                        .px(px(14.0))
+                        .gap(px(14.0))
+                        .items_center()
+                        .border_t_1()
+                        .border_color(palette.border)
+                        .bg(palette.bg_secondary)
                         .children(panel.actions.iter().enumerate().map(|(index, action)| {
-                            Button::new(format!("panel-action-{}", action.id))
-                                .ghost()
-                                .small()
-                                .selected(index == self.selected_action)
-                                .label(action_label(action))
-                                .on_click(cx.listener({
-                                    let action_id = action.id.clone();
-                                    move |this, _, window, cx| {
-                                        this.confirm_panel_action(action_id.clone(), window, cx);
-                                    }
+                            let selected = index == self.selected_action;
+                            let action_id = action.id.clone();
+                            h_flex()
+                                .id(format!("panel-action-{}", action.id))
+                                .gap(px(5.0))
+                                .items_center()
+                                .text_size(px(12.0))
+                                .when(selected, |this| {
+                                    this.text_color(palette.text_primary)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                })
+                                .when(!selected, |this| {
+                                    this.text_color(palette.text_secondary)
+                                        .hover(move |style| style.text_color(palette.text_primary))
+                                })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.confirm_panel_action(action_id.clone(), window, cx);
                                 }))
+                                .child(action.label.clone())
+                                .when(!action.shortcut_key.is_empty(), |this| {
+                                    this.child(
+                                        div()
+                                            .font_family("Consolas")
+                                            .text_size(px(11.0))
+                                            .text_color(palette.text_secondary)
+                                            .child(action.shortcut_key.clone()),
+                                    )
+                                })
                         })),
                 )
             })
@@ -396,8 +622,9 @@ impl SearchView {
     fn render_panel_data(
         &self,
         panel: &super::model::PanelState,
-        cx: &mut gpui_kit::Context<Self>,
+        _cx: &mut gpui_kit::Context<Self>,
     ) -> AnyElement {
+        let palette = self.palette;
         if let Some(view) = &self.plugin_view {
             if panel.plugin_id.as_deref() == Some(view.plugin_id.as_str()) {
                 return div()
@@ -409,16 +636,17 @@ impl SearchView {
         if panel.panel_type.starts_with("third-party:") {
             if let Some(error) = &self.plugin_view_error {
                 return v_flex()
-                    .gap_2()
+                    .gap(px(6.0))
                     .child(
                         div()
                             .text_size(px(13.0))
-                            .child(super::view::tr(&self.state, "search.pluginPanelLoadFailed")),
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(tr(&self.state, "search.pluginPanelLoadFailed")),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(cx.theme().danger)
+                            .text_color(palette.danger)
                             .child(error.clone()),
                     )
                     .into_any_element();
@@ -440,17 +668,35 @@ impl SearchView {
                 .get("error")
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
-            let text = if !error.is_empty() {
-                error.to_string()
-            } else if !result.is_empty() {
-                format!("{expression} = {result}")
-            } else {
-                expression.to_string()
-            };
-            return div()
-                .text_size(px(24.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(text)
+            return v_flex()
+                .gap(px(8.0))
+                .when(!expression.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .font_family("Consolas")
+                            .text_size(px(13.0))
+                            .text_color(palette.text_secondary)
+                            .child(expression.to_string()),
+                    )
+                })
+                .child(
+                    div()
+                        .font_family("Consolas")
+                        .text_size(px(28.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if !error.is_empty() {
+                            palette.danger
+                        } else {
+                            palette.text_primary
+                        })
+                        .child(if !error.is_empty() {
+                            error.to_string()
+                        } else if !result.is_empty() {
+                            format!("= {result}")
+                        } else {
+                            expression.to_string()
+                        }),
+                )
                 .into_any_element();
         }
         if panel.panel_type == "translator" {
@@ -471,11 +717,12 @@ impl SearchView {
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
             return v_flex()
-                .gap_2()
+                .gap(px(8.0))
                 .child(
                     div()
                         .text_size(px(20.0))
                         .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.text_primary)
                         .child(if primary.is_empty() {
                             status.to_string()
                         } else {
@@ -483,7 +730,12 @@ impl SearchView {
                         }),
                 )
                 .when(!message.is_empty(), |this| {
-                    this.child(div().text_size(px(13.0)).child(message.to_string()))
+                    this.child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(palette.text_secondary)
+                            .child(message.to_string()),
+                    )
                 })
                 .into_any_element();
         }
@@ -493,6 +745,7 @@ impl SearchView {
         div()
             .font_family("Consolas")
             .text_size(px(12.0))
+            .text_color(palette.text_secondary)
             .child(text)
             .into_any_element()
     }
@@ -505,61 +758,62 @@ impl SearchView {
         div()
             .flex_1()
             .p_4()
-            .text_color(cx.theme().muted_foreground)
+            .text_color(self.palette.text_secondary)
             .child(tr(&self.state, "search.ready"))
             .into_any_element()
     }
 
-    /// 底栏：结果数、当前候选的动作与快捷键提示。
+    /// 底栏：纯文本动作 + 等宽快捷键提示 + 右侧设置入口。
     fn render_footer(&self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
         if self.mode != Mode::Search
             || self.exclude.is_some()
-            || (self.query.is_empty() && !self.home_enabled)
+            || self.metrics.footer_height <= 0.0
+            || (self.query.is_empty() && !self.home_enabled && self.results.is_empty())
         {
             return div().into_any_element();
         }
-        let theme = cx.theme();
+        let palette = self.palette;
+        let footer_font = self.metrics.footer_font_family.clone();
+        let footer_size = px(self.metrics.footer_font_size);
         let actions: Vec<ActionInfo> = self
             .results
             .get(self.selected)
             .map(|item| item.actions.clone())
             .unwrap_or_default();
-        let count = tr(&self.state, "search.candidates")
-            .replace("{count}", &self.results.len().to_string());
+
         h_flex()
             .h(px(self.metrics.footer_height))
             .flex_shrink_0()
-            .px_4()
-            .gap_3()
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme.muted_foreground)
-                    .child(count),
-            )
+            .px(px(14.0))
+            .gap(px(14.0))
+            .items_center()
+            .bg(palette.bg_secondary)
+            .border_t_1()
+            .border_color(palette.border)
+            .text_size(footer_size)
+            .when(!footer_font.is_empty(), |this| {
+                this.font_family(footer_font)
+            })
             .child(
                 h_flex()
                     .flex_1()
-                    .gap_2()
+                    .min_w_0()
+                    .gap(px(14.0))
+                    .items_center()
                     .children(actions.iter().enumerate().map(|(index, action)| {
                         let selected = index == self.selected_action;
                         let action_id = action.id.clone();
-                        div()
+                        h_flex()
                             .id(("footer-action", index))
-                            .flex()
+                            .gap(px(5.0))
                             .items_center()
-                            .gap(px(6.0))
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .rounded(px(6.0))
-                            .text_size(px(12.0))
                             .when(selected, |this| {
-                                this.bg(theme.sidebar_accent).text_color(theme.primary)
+                                this.text_color(palette.text_primary)
+                                    .font_weight(FontWeight::SEMIBOLD)
                             })
                             .when(!selected, |this| {
-                                this.bg(theme.secondary)
-                                    .text_color(theme.muted_foreground)
-                                    .hover(|style| style.bg(theme.button_hover))
+                                this.text_color(palette.text_secondary)
+                                    .hover(move |style| style.text_color(palette.text_primary))
                             })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.confirm_with_action(action_id.clone(), window, cx);
@@ -568,34 +822,34 @@ impl SearchView {
                             .when(!action.shortcut_key.is_empty(), |this| {
                                 this.child(
                                     div()
-                                        .text_size(px(11.0))
                                         .font_family("Consolas")
-                                        .opacity(0.5)
+                                        .text_size(px(11.0))
+                                        .text_color(palette.text_secondary)
                                         .child(action.shortcut_key.clone()),
                                 )
                             })
                     })),
             )
             .child(
-                Button::new("footer-settings")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(IconName::Settings).small())
-                    .label(tr(&self.state, "footer.settings"))
+                h_flex()
+                    .id("footer-settings")
+                    .flex_shrink_0()
+                    .gap(px(5.0))
+                    .items_center()
+                    .text_color(palette.text_secondary)
+                    .hover(move |style| style.text_color(palette.text_primary))
                     .on_click(cx.listener(|this, _, _, _| {
                         this.host.show_settings_window();
-                    })),
+                    }))
+                    .child(tr(&self.state, "footer.settings"))
+                    .child(
+                        div()
+                            .font_family("Consolas")
+                            .text_size(px(11.0))
+                            .child("^,"),
+                    ),
             )
             .into_any_element()
-    }
-}
-
-/// 动作标签 + 可选快捷键。
-fn action_label(action: &ActionInfo) -> String {
-    if action.shortcut_key.is_empty() {
-        action.label.clone()
-    } else {
-        format!("{}  {}", action.label, action.shortcut_key)
     }
 }
 

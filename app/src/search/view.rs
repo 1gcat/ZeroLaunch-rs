@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    px, size, App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, ScrollHandle,
-    Subscription, Task, Window,
+    px, size, App, AppContext as _, Context, Entity, Focusable as _, Image, KeyDownEvent,
+    ObjectFit, ScrollHandle, Subscription, Task, Window,
 };
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -30,6 +30,7 @@ use zerolaunch_rs_lib::utils::trace_id::generate_trace_id;
 
 use crate::host::{GpuiHost, HostCommand, HostEvent};
 use crate::shell::{session_snapshot, PluginUiHost, PluginView, Surface};
+use crate::theme::{self, SearchPalette};
 
 use super::model::{
     available_exclude_kinds, decode_icon, parse_inline_args, ActionInfo, ExcludeState, InlineState,
@@ -37,18 +38,28 @@ use super::model::{
 };
 
 /// 外观与窗口尺寸参数。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Metrics {
     /// 窗口逻辑宽度。
     pub width: f32,
     /// 搜索栏高度。
     pub search_bar_height: f32,
+    /// 搜索栏字号。
+    pub search_bar_font_size: f32,
+    /// 搜索栏字体（空字符串表示跟随系统）。
+    pub search_bar_font_family: String,
     /// 单条候选高度。
     pub item_height: f32,
     /// 最多可见候选数。
     pub max_visible_results: usize,
+    /// 是否显示候选副标题。
+    pub show_subtitle: bool,
     /// 底栏高度。
     pub footer_height: f32,
+    /// 底栏字号。
+    pub footer_font_size: f32,
+    /// 底栏字体（空字符串表示跟随系统）。
+    pub footer_font_family: String,
     /// 候选图标边长。
     pub icon_size: f32,
     /// 窗口圆角。
@@ -57,6 +68,82 @@ pub struct Metrics {
     pub title_size: f32,
     /// 候选副标题字号。
     pub subtitle_size: f32,
+    /// 结果栏字体（空字符串表示跟随系统）。
+    pub result_item_font_family: String,
+    /// 背景图片缩放方式（cover / contain / auto）。
+    pub bg_size: String,
+    /// 背景图片不透明度。
+    pub bg_opacity: f32,
+    /// 浅色模式背景图片资源 ID 或 data URL。
+    pub bg_image_light: String,
+    /// 深色模式背景图片资源 ID 或 data URL。
+    pub bg_image_dark: String,
+}
+
+/// 将 `search_bar_height * search_bar_font_ratio` 折算为 GPUI 清晰字号并钳位到 `[15, 32]`。
+pub(super) fn compute_search_bar_font_size(height: f64, ratio: f64) -> f32 {
+    ((height * ratio * 0.55) as f32).clamp(15.0, 32.0)
+}
+
+/// 将 `bg_size` 配置值映射为 GPUI `ObjectFit`。
+pub(super) fn parse_bg_fit(value: &str) -> ObjectFit {
+    match value {
+        "contain" => ObjectFit::Contain,
+        "auto" => ObjectFit::None,
+        _ => ObjectFit::Cover,
+    }
+}
+
+/// 按模式与内容精确计算搜索窗口高度（不含任何冗余留白或裁切）。
+pub(super) fn compute_window_height(
+    mode: Mode,
+    metrics: &Metrics,
+    result_count: usize,
+    query_empty: bool,
+    home_enabled: bool,
+    has_exclude: bool,
+    param_fields: usize,
+) -> f32 {
+    let min_height = metrics.search_bar_height + 2.0;
+    if has_exclude {
+        return (2.0 + metrics.search_bar_height + 1.0 + 236.0).max(min_height);
+    }
+    let show_footer = mode == Mode::Search
+        && metrics.footer_height > 0.0
+        && (!query_empty || home_enabled || result_count > 0);
+    let footer_block = if show_footer {
+        1.0 + metrics.footer_height
+    } else {
+        0.0
+    };
+    let height = match mode {
+        Mode::Search => {
+            if result_count == 0 && query_empty && !home_enabled {
+                min_height
+            } else if result_count == 0 {
+                // 1px 顶底边框 + 搜索栏 + 1px 分隔线 + 紧凑空态 + 底栏
+                2.0 + metrics.search_bar_height + 1.0 + 72.0 + footer_block
+            } else {
+                let rows = result_count.min(metrics.max_visible_results);
+                // 1px 顶底边框 + 搜索栏 + 1px 分隔线 + 列表上下 6px 内边距 + 行高与 2px 间距 + 底栏
+                2.0 + metrics.search_bar_height
+                    + 1.0
+                    + 12.0
+                    + rows as f32 * (metrics.item_height + 2.0)
+                    + footer_block
+            }
+        }
+        Mode::InlineParam => 2.0 + metrics.search_bar_height + 1.0 + 84.0,
+        Mode::ParamPanel => {
+            let fields = param_fields.max(1);
+            2.0 + metrics.search_bar_height + 1.0 + fields as f32 * 62.0 + 78.0
+        }
+        Mode::PluginPanel => 2.0 + metrics.search_bar_height + 1.0 + 360.0 + footer_block,
+        Mode::PluginImmersive => {
+            2.0 + metrics.max_visible_results as f32 * (metrics.item_height + 2.0) + footer_block
+        }
+    };
+    height.max(min_height)
 }
 
 impl Metrics {
@@ -67,12 +154,20 @@ impl Metrics {
         let width = metric(config, "appearance-config", "window_width", 800.0).clamp(400.0, 1200.0);
         let search_bar_height =
             metric(config, "appearance-config", "search_bar_height", 72.0).clamp(40.0, 120.0);
+        let search_bar_font_ratio =
+            metric(config, "appearance-config", "search_bar_font_ratio", 0.56).clamp(0.3, 0.8);
         let item_height =
             metric(config, "appearance-config", "result_item_height", 54.0).clamp(36.0, 80.0);
         let max_visible = metric(config, "appearance-config", "max_visible_results", 8.0)
             .clamp(3.0, 20.0) as usize;
+        let show_subtitle = config
+            .get_component_setting("appearance-config", "show_subtitle")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(true);
         let footer_height =
             metric(config, "appearance-config", "footer_height", 48.0).clamp(0.0, 60.0);
+        let footer_font_ratio =
+            metric(config, "appearance-config", "footer_font_ratio", 0.25).clamp(0.15, 0.35);
         let icon_ratio =
             metric(config, "appearance-config", "result_item_icon_ratio", 0.72).clamp(0.3, 0.9);
         let title_ratio =
@@ -85,18 +180,62 @@ impl Metrics {
         )
         .clamp(0.15, 0.4);
         let corner_radius =
-            metric(config, "appearance-config", "window_corner_radius", 12.0).clamp(0.0, 24.0);
+            metric(config, "appearance-config", "window_corner_radius", 8.0).clamp(0.0, 24.0);
+        let bg_size = string_setting(config, "appearance-config", "bg_size")
+            .unwrap_or_else(|| "cover".to_string());
+        let bg_opacity =
+            metric(config, "appearance-config", "bg_opacity", 1.0).clamp(0.0, 1.0) as f32;
         Self {
             width: width as f32,
             search_bar_height: search_bar_height as f32,
+            search_bar_font_size: compute_search_bar_font_size(
+                search_bar_height,
+                search_bar_font_ratio,
+            ),
+            search_bar_font_family: string_setting(
+                config,
+                "appearance-config",
+                "search_bar_font_family",
+            )
+            .unwrap_or_default(),
             item_height: item_height as f32,
             max_visible_results: max_visible,
+            show_subtitle,
             footer_height: footer_height as f32,
+            footer_font_size: ((footer_height * footer_font_ratio) as f32).clamp(10.5, 14.0),
+            footer_font_family: string_setting(config, "appearance-config", "footer_font_family")
+                .unwrap_or_default(),
             icon_size: (item_height * icon_ratio) as f32,
             corner_radius: corner_radius as f32,
             title_size: (item_height * title_ratio) as f32,
             subtitle_size: (item_height * subtitle_ratio) as f32,
+            result_item_font_family: string_setting(
+                config,
+                "appearance-config",
+                "result_item_font_family",
+            )
+            .unwrap_or_default(),
+            bg_size,
+            bg_opacity,
+            bg_image_light: string_setting(config, "appearance-config", "bg_image")
+                .unwrap_or_default(),
+            bg_image_dark: string_setting(config, "appearance-config", "bg_image_dark")
+                .unwrap_or_default(),
         }
+    }
+
+    /// 取当前明暗模式对应的背景图资源键（深色缺失时回退至浅色）。
+    pub fn active_bg_image(&self, is_dark: bool) -> &str {
+        if is_dark && !self.bg_image_dark.is_empty() {
+            &self.bg_image_dark
+        } else {
+            &self.bg_image_light
+        }
+    }
+
+    /// 取背景图对应的 GPUI `ObjectFit`。
+    pub fn bg_object_fit(&self) -> ObjectFit {
+        parse_bg_fit(&self.bg_size)
     }
 }
 
@@ -154,6 +293,16 @@ pub struct SearchView {
     pub(super) move_down_key: String,
     /// 当前尺寸参数。
     pub(super) metrics: Metrics,
+    /// 搜索窗独立色板（消费 `appearance-config` 14 项自定义配色）。
+    pub(super) palette: SearchPalette,
+    /// 当前生效的深浅模式。
+    pub(super) is_dark: bool,
+    /// 已解码的背景图片。
+    pub(super) bg_image: Option<Arc<Image>>,
+    /// 当前背景图片对应的资源键，用于变更去重。
+    bg_image_source: String,
+    /// 背景图片异步加载序号，丢弃过期结果。
+    bg_image_seq: u64,
     /// 候选列表滚动状态。
     pub(super) scroll: ScrollHandle,
     /// 窗口是否处于用户可见激活态。
@@ -182,11 +331,9 @@ impl SearchView {
     ) -> Self {
         let config = state.get_config_manager();
         let metrics = Metrics::from_config(&config);
-        let placeholder = config
-            .get_component_setting("appearance-config", "search_bar_placeholder")
-            .and_then(|value| value.as_str().map(str::to_string))
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| tr(&state, "search.placeholder"));
+        let is_dark = theme::resolve_current_is_dark(&state);
+        let palette = SearchPalette::from_config(&config, is_dark);
+        let placeholder = search_placeholder(&state, &config);
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
 
         let input_subscription =
@@ -272,6 +419,11 @@ impl SearchView {
             move_up_key: String::new(),
             move_down_key: String::new(),
             metrics,
+            palette,
+            is_dark,
+            bg_image: None,
+            bg_image_source: String::new(),
+            bg_image_seq: 0,
             scroll: ScrollHandle::new(),
             active: false,
             query_task: None,
@@ -280,6 +432,7 @@ impl SearchView {
             _task: task,
         };
         view.reload_settings();
+        view.sync_bg_image(window, cx);
         view.focus_input(window, cx);
         view.resize(window);
         cx.defer_in(window, |this, window, cx| {
@@ -1258,8 +1411,7 @@ impl SearchView {
                     self.reload_settings();
                 }
                 if component_id == "appearance-config" {
-                    self.metrics = Metrics::from_config(&self.state.get_config_manager());
-                    self.resize(window);
+                    self.sync_appearance(window, cx);
                 }
                 if component_type == "ExclusionRule" && self.mode == Mode::Search {
                     self.submit_query(self.query.clone(), false, window, cx);
@@ -1350,45 +1502,92 @@ impl SearchView {
                     self.confirm_panel_action(action_id, window, cx);
                 }
             }
-            HostEvent::InspectorStateUpdated | HostEvent::SystemThemeChanged => {}
+            HostEvent::InspectorStateUpdated => {}
+            HostEvent::SystemThemeChanged => {
+                self.sync_appearance(window, cx);
+            }
         }
+    }
+
+    /// 同步全局主题、搜索窗独立配色、尺寸、占位符与背景图片缓存。
+    fn sync_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_dark = theme::apply_global_theme(&self.state, &self.host, cx);
+        let config = self.state.get_config_manager();
+        self.metrics = Metrics::from_config(&config);
+        self.palette = SearchPalette::from_config(&config, self.is_dark);
+        let placeholder = search_placeholder(&self.state, &config);
+        self.input
+            .update(cx, |state, cx| state.set_placeholder(placeholder, window, cx));
+        self.sync_bg_image(window, cx);
+        self.resize(window);
+        cx.notify();
+    }
+
+    /// 按当前明暗模式同步加载搜索窗背景图；为空时清空，路径未变时跳过重复解码。
+    fn sync_bg_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let source = self.metrics.active_bg_image(self.is_dark).to_string();
+        if source == self.bg_image_source {
+            return;
+        }
+        self.bg_image_source = source.clone();
+        self.bg_image_seq = self.bg_image_seq.wrapping_add(1);
+        let seq = self.bg_image_seq;
+        if source.is_empty() {
+            self.bg_image = None;
+            return;
+        }
+        if source.starts_with("data:") {
+            self.bg_image = decode_icon(&source);
+            return;
+        }
+        if source.starts_with("http://") || source.starts_with("https://") {
+            self.bg_image = None;
+            return;
+        }
+        let handle = self.state.get_core_handle();
+        let (sender, receiver) = oneshot::channel();
+        runtime::spawn(async move {
+            let result = handle.resource_get(&source).await.ok();
+            let _ = sender.send(result);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let bytes = receiver.await.ok().flatten();
+            let _ = this.update_in(cx, |this, _window, cx| {
+                if this.bg_image_seq != seq {
+                    return;
+                }
+                this.bg_image = bytes.and_then(|data| decode_icon(&ImageUtils::to_data_url(&data)));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 当前是否处于无内容折叠态（空查询、未开主页且无结果/排除面板）。
+    pub(super) fn is_collapsed(&self) -> bool {
+        self.mode == Mode::Search
+            && self.exclude.is_none()
+            && self.results.is_empty()
+            && self.query.is_empty()
+            && !self.home_enabled
     }
 
     /// 按内容计算窗口高度并下发尺寸。
     pub(super) fn resize(&mut self, window: &mut Window) {
-        let rows = self.results.len().min(self.metrics.max_visible_results);
-        let footer = if self.mode == Mode::Search
-            && (!self.query.is_empty() || self.home_enabled)
-            && self.exclude.is_none()
-        {
-            self.metrics.footer_height
-        } else {
-            0.0
-        };
-        let height = match self.mode {
-            Mode::Search => {
-                // 旧版窗口：1px 边框 + 搜索栏 + 列表上下各 8px + 行高与 2px 间距 + 底栏。
-                2.0 + self.metrics.search_bar_height
-                    + 16.0
-                    + rows as f32 * (self.metrics.item_height + 2.0)
-                    + footer
-            }
-            Mode::InlineParam => 2.0 + self.metrics.search_bar_height + 110.0,
-            Mode::ParamPanel => {
-                let fields = self
-                    .params
-                    .as_ref()
-                    .map(|params| params.fields.len())
-                    .unwrap_or(1);
-                2.0 + self.metrics.search_bar_height + fields as f32 * 56.0 + 72.0
-            }
-            Mode::PluginPanel => 2.0 + self.metrics.search_bar_height + 360.0 + footer,
-            Mode::PluginImmersive => {
-                2.0 + self.metrics.max_visible_results as f32 * (self.metrics.item_height + 2.0)
-                    + footer
-            }
-        }
-        .max(self.metrics.search_bar_height + 2.0);
+        let param_fields = self
+            .params
+            .as_ref()
+            .map(|params| params.fields.len())
+            .unwrap_or(0);
+        let height = compute_window_height(
+            self.mode,
+            &self.metrics,
+            self.results.len(),
+            self.query.is_empty(),
+            self.home_enabled,
+            self.exclude.is_some(),
+            param_fields,
+        );
         window.resize(size(px(self.metrics.width), px(height)));
     }
 }
@@ -1602,6 +1801,15 @@ pub(super) fn tr(state: &AppState, key: &str) -> String {
     i18n.t(&i18n.current_language(), key)
 }
 
+/// 读取搜索栏占位符文案，缺失或为空时回退至默认多语言提示。
+fn search_placeholder(state: &AppState, config: &ConfigManager) -> String {
+    config
+        .get_component_setting("appearance-config", "search_bar_placeholder")
+        .and_then(|value| value.as_str().map(str::to_string))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| tr(state, "search.placeholder"))
+}
+
 /// 归一化按键名，兼容配置里的 ArrowUp/Space/Esc 写法。
 fn normalize_key(key: &str) -> String {
     match key.to_lowercase().as_str() {
@@ -1613,5 +1821,56 @@ fn normalize_key(key: &str) -> String {
         "space" | "spacebar" => "space".to_string(),
         "return" | "enter" => "enter".to_string(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::ObjectFit;
+
+    #[test]
+    fn metrics_computes_clamped_search_font_and_bg_fit() {
+        let config = ConfigManager::new(std::path::PathBuf::new());
+        let metrics = Metrics::from_config(&config);
+        assert!(
+            (21.5..=23.0).contains(&metrics.search_bar_font_size),
+            "expected ~22.176px, got {}",
+            metrics.search_bar_font_size
+        );
+        assert!(metrics.show_subtitle);
+        assert_eq!(metrics.corner_radius, 8.0);
+        assert!(matches!(parse_bg_fit("cover"), ObjectFit::Cover));
+        assert!(matches!(parse_bg_fit("contain"), ObjectFit::Contain));
+        assert!(matches!(parse_bg_fit("auto"), ObjectFit::None));
+        assert_eq!(compute_search_bar_font_size(40.0, 0.3), 15.0);
+        assert_eq!(compute_search_bar_font_size(120.0, 0.8), 32.0);
+    }
+
+    #[test]
+    fn window_height_collapses_on_idle_empty_query() {
+        let config = ConfigManager::new(std::path::PathBuf::new());
+        let metrics = Metrics::from_config(&config);
+        let h = compute_window_height(Mode::Search, &metrics, 0, true, false, false, 0);
+        assert_eq!(h, metrics.search_bar_height + 2.0);
+    }
+
+    #[test]
+    fn window_height_omits_footer_when_footer_height_zero() {
+        let config = ConfigManager::new(std::path::PathBuf::new());
+        let mut metrics = Metrics::from_config(&config);
+        metrics.footer_height = 0.0;
+        let h = compute_window_height(Mode::Search, &metrics, 3, false, false, false, 0);
+        let expected = 2.0 + metrics.search_bar_height + 1.0 + 12.0 + 3.0 * (metrics.item_height + 2.0);
+        assert_eq!(h, expected);
+    }
+
+    #[test]
+    fn window_height_shows_compact_empty_state_for_unmatched_query() {
+        let config = ConfigManager::new(std::path::PathBuf::new());
+        let metrics = Metrics::from_config(&config);
+        let h = compute_window_height(Mode::Search, &metrics, 0, false, false, false, 0);
+        let expected = 2.0 + metrics.search_bar_height + 1.0 + 72.0 + 1.0 + metrics.footer_height;
+        assert_eq!(h, expected);
     }
 }
