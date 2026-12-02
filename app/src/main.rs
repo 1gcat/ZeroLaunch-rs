@@ -17,6 +17,7 @@ mod tray;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::component::TitleBar;
 use gpui_kit::{
     point, px, size, App, AppContext as _, Bounds, TitlebarOptions, WindowBackgroundAppearance,
     WindowBounds, WindowDecorations, WindowKind, WindowOptions,
@@ -268,19 +269,14 @@ fn open_settings_window(
             origin,
             size: size(px(logical_width), px(logical_height)),
         })),
-        titlebar: Some(TitlebarOptions {
-            title: None,
-            appears_transparent: false,
-            traffic_light_position: None,
-        }),
         focus: false,
         show: false,
         kind: WindowKind::Normal,
         is_movable: true,
         is_resizable: true,
         is_minimizable: true,
-        window_decorations: Some(WindowDecorations::Server),
-        ..Default::default()
+        window_decorations: Some(WindowDecorations::Client),
+        ..TitleBar::window_options()
     };
 
     let state_for_view = state;

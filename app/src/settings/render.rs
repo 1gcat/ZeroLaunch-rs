@@ -1,4 +1,4 @@
-//! 设置窗口渲染：侧栏、schema 表单、插件/市场/关于/检查器。
+//! 设置窗口渲染：一体化标题栏、侧栏导航与筛选、无卡片细线 schema 表单。
 
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -6,11 +6,14 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_kit::component::{
+    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, img, px, rgb, AnyElement, Context, ImageSource, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement as _, Styled, Window,
+    div, img, px, AnyElement, Context, FontWeight, ImageSource, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement as _, Styled,
+    Window,
 };
 use serde_json::Value;
 use zerolaunch_plugin_api::config::{
@@ -18,9 +21,12 @@ use zerolaunch_plugin_api::config::{
 };
 use zerolaunch_plugin_api::plugin::PluginKind;
 
+use crate::theme;
+
 use super::schema::{self, Segment};
 use super::view::{
-    path_id, pipeline_type_key, ActionMode, Category, Page, SearchTarget, SettingsView,
+    is_inline_row_widget, path_id, pipeline_type_key, ActionMode, Category, Page, SearchTarget,
+    SettingsView,
 };
 
 /// 渲染时使用的字段副本，避免在可变借用视图时继续借用 schema。
@@ -41,7 +47,7 @@ impl Render for SettingsView {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .capture_key_down(cx.listener(Self::handle_hotkey_key))
-            .child(self.render_header(cx))
+            .child(self.render_titlebar(cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -53,129 +59,312 @@ impl Render for SettingsView {
 }
 
 impl SettingsView {
-    /// 顶部标题与状态。
-    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        h_flex()
-            .h(px(48.0))
-            .flex_shrink_0()
-            .px_4()
-            .gap_3()
+    /// 一体化 34px 客户端标题栏（含原生 Windows 控制区与安静状态反馈）。
+    fn render_titlebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let title = format!("ZeroLaunch-rs · {}", self.tr("settings.title"));
+        TitleBar::new()
+            .bg(cx.theme().title_bar)
             .border_b_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().secondary)
+            .border_color(cx.theme().title_bar_border)
             .child(
-                div()
-                    .text_size(px(16.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .child(self.tr("settings.title")),
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(cx.theme().foreground)
+                            .child(title),
+                    )
+                    .when_some(self.status().map(str::to_string), |this, status| {
+                        this.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(status),
+                        )
+                    }),
             )
-            .when_some(self.status().map(str::to_string), |this, status| {
-                this.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.0))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(status),
-                )
-            })
             .into_any_element()
     }
 
-    /// 左侧分类栏。
+    /// 左侧分类栏（196px）：实时筛选框、三组导航与底部三态主题快捷切换。
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let has_filter = !self.filter_query().trim().is_empty();
         v_flex()
-            .w(px(200.0))
+            .w(px(196.0))
             .flex_shrink_0()
             .h_full()
             .border_r_1()
-            .border_color(cx.theme().border)
+            .border_color(cx.theme().sidebar_border)
             .bg(cx.theme().sidebar)
-            .py(px(8.0))
+            .child(
+                h_flex()
+                    .px(px(10.0))
+                    .pt(px(10.0))
+                    .pb(px(6.0))
+                    .gap(px(4.0))
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(self.filter_input()).small().w_full()),
+                    )
+                    .when(has_filter, |this| {
+                        this.child(
+                            div()
+                                .id("settings-filter-clear")
+                                .flex_shrink_0()
+                                .px(px(6.0))
+                                .py(px(3.0))
+                                .rounded(px(4.0))
+                                .text_size(px(12.0))
+                                .text_color(cx.theme().muted_foreground)
+                                .hover(|style| {
+                                    style
+                                        .bg(cx.theme().list_hover)
+                                        .text_color(cx.theme().foreground)
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.clear_filter(window, cx);
+                                }))
+                                .child("×"),
+                        )
+                    }),
+            )
             .child(
                 div()
                     .id("settings-sidebar-scroll")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .px(px(8.0))
+                    .py(px(4.0))
                     .child(self.render_categories(cx)),
             )
+            .child(self.render_theme_switcher(cx))
             .into_any_element()
     }
 
-    /// 分类列表。
+    /// 分类分组列表。
     fn render_categories(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = v_flex().gap_1();
+        let mut list = v_flex().gap(px(2.0));
+        list = list.child(self.render_sidebar_group_label("settings.sidebar.groupCore", false, cx));
         for category in [
             Category::Core,
             Category::Appearance,
             Category::Models,
             Category::Pipeline,
-            Category::Plugins,
-            Category::Market,
         ] {
             list = list.child(self.render_category_item(category, cx));
         }
+
+        list = list.child(self.render_sidebar_group_label(
+            "settings.sidebar.groupExtensions",
+            true,
+            cx,
+        ));
+        for category in [Category::Plugins, Category::Market] {
+            list = list.child(self.render_category_item(category, cx));
+        }
+
+        list = list.child(self.render_sidebar_group_label("settings.sidebar.groupSystem", true, cx));
+        list = list.child(self.render_category_item(Category::Assistant, cx));
         if self.debug_enabled() {
             list = list.child(self.render_category_item(Category::Debug, cx));
         }
-        for category in [Category::About, Category::Assistant] {
-            list = list.child(self.render_category_item(category, cx));
-        }
+        list = list.child(self.render_category_item(Category::About, cx));
         list.into_any_element()
     }
 
-    /// 单个分类按钮。
+    /// 侧栏分组小标。
+    fn render_sidebar_group_label(
+        &self,
+        key: &str,
+        spaced: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .px(px(10.0))
+            .pt(if spaced { px(12.0) } else { px(4.0) })
+            .pb(px(4.0))
+            .text_size(px(11.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(cx.theme().muted_foreground)
+            .child(self.tr(key))
+            .into_any_element()
+    }
+
+    /// 单个分类导航项（纯中性灰选中底，无装饰色条）。
     fn render_category_item(&self, category: Category, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.category() == category;
         let label = self.category_label(category);
         let icon = category_icon(category);
         h_flex()
             .id(("settings-category", category as u8 as usize))
-            .h(px(42.0))
-            .mx(px(8.0))
-            .px(px(12.0))
-            .gap(px(12.0))
-            .rounded(px(6.0))
-            .text_size(px(14.0))
+            .h(px(32.0))
+            .px(px(10.0))
+            .gap(px(8.0))
+            .items_center()
+            .rounded(px(4.0))
+            .text_size(px(13.0))
             .when(selected, |this| {
                 this.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
+                    .text_color(cx.theme().foreground)
+                    .font_weight(FontWeight::SEMIBOLD)
             })
             .when(!selected, |this| {
-                this.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().button_hover))
+                this.text_color(cx.theme().muted_foreground)
+                    .hover(|style| {
+                        style
+                            .bg(cx.theme().list_hover)
+                            .text_color(cx.theme().foreground)
+                    })
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.select_category(category, window, cx);
             }))
-            .child(Icon::new(icon).text_size(px(18.0)))
-            .child(label)
+            .child(Icon::new(icon).text_size(px(15.0)))
+            .child(div().truncate().child(label))
             .into_any_element()
     }
 
-    /// 右侧内容区。
+    /// 侧栏底部三态主题快捷切换条（系统 | 浅色 | 深色）。
+    fn render_theme_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.current_theme_mode();
+        let border = cx.theme().border;
+        let strong = cx.theme().input;
+        let fg = cx.theme().foreground;
+        let bg = cx.theme().background;
+        let muted = cx.theme().muted_foreground;
+        let hover = cx.theme().list_hover;
+
+        let modes = [
+            ("system", self.tr("settings.themeShort.system")),
+            ("light", self.tr("settings.themeShort.light")),
+            ("dark", self.tr("settings.themeShort.dark")),
+        ];
+
+        div()
+            .p(px(10.0))
+            .border_t_1()
+            .border_color(border)
+            .child(
+                h_flex()
+                    .w_full()
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(strong)
+                    .overflow_hidden()
+                    .children(modes.into_iter().enumerate().map(|(idx, (mode, label))| {
+                        let active = current == mode;
+                        let mode_owned = mode.to_string();
+                        div()
+                            .id(format!("sidebar-theme-{mode}"))
+                            .flex_1()
+                            .h(px(26.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.5))
+                            .when(idx > 0, |this| this.border_l_1().border_color(border))
+                            .when(active, |this| {
+                                this.bg(fg).text_color(bg).font_weight(FontWeight::MEDIUM)
+                            })
+                            .when(!active, |this| {
+                                this.bg(bg)
+                                    .text_color(muted)
+                                    .hover(move |style| style.bg(hover).text_color(fg))
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_theme_mode(&mode_owned, window, cx);
+                            }))
+                            .child(label)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// 右侧内容区（含底部脏状态吸附操作条）。
     fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pipeline = self.page() == Page::Component && self.category() == Category::Pipeline;
+        let full_height_page = pipeline
+            || matches!(self.page(), Page::Assistant | Page::PluginSettings);
+        let show_dirty_bar = self.page() == Page::Component
+            && self.is_dirty()
+            && self
+                .component_schema()
+                .is_some_and(|schema| !schema::is_immediate(&schema.contribution));
+
         v_flex()
-            .id("settings-page-scroll")
             .flex_1()
             .min_w_0()
             .min_h_0()
             .h_full()
-            .when(pipeline, |this| this.overflow_hidden())
-            .when(!pipeline, |this| this.overflow_y_scroll())
-            .child(match self.page() {
-                Page::Component if pipeline => self.render_pipeline(window, cx),
-                Page::Component => self.render_component_page(window, cx),
-                Page::Plugins => self.render_plugins(cx),
-                Page::PluginSettings => self.render_plugin_settings(cx),
-                Page::Market => self.render_market(cx),
-                Page::About => self.render_about(cx),
-                Page::Assistant => self.render_assistant(cx),
-                Page::Debug => self.render_debug(cx),
-            })
+            .bg(cx.theme().background)
+            .child(
+                v_flex()
+                    .id("settings-page-scroll")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .when(full_height_page, |this| this.overflow_hidden())
+                    .when(!full_height_page, |this| this.overflow_y_scroll())
+                    .child(match self.page() {
+                        Page::Component if pipeline => self.render_pipeline(window, cx),
+                        Page::Component => self.render_component_page(window, cx),
+                        Page::Plugins => self.render_plugins(cx),
+                        Page::PluginSettings => self.render_plugin_settings(cx),
+                        Page::Market => self.render_market(cx),
+                        Page::About => self.render_about(cx),
+                        Page::Assistant => self.render_assistant(cx),
+                        Page::Debug => self.render_debug(cx),
+                    }),
+            )
+            .when(show_dirty_bar, |this| this.child(self.render_dirty_bar(cx)))
+            .into_any_element()
+    }
+
+    /// 底部脏状态吸附保存条（仅当存在未保存修改且非即时保存时出现）。
+    fn render_dirty_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .flex_shrink_0()
+            .px(px(28.0))
+            .py(px(10.0))
+            .gap(px(10.0))
+            .items_center()
+            .bg(cx.theme().secondary)
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(12.5))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(self.tr("settings.unsavedIndicator")),
+            )
+            .child(
+                Button::new("settings-discard")
+                    .label(self.tr("settings.discard"))
+                    .outline()
+                    .small()
+                    .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
+            )
+            .child(
+                Button::new("settings-save")
+                    .label(self.tr("settings.save"))
+                    .primary()
+                    .small()
+                    .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+            )
             .into_any_element()
     }
 
@@ -509,7 +698,7 @@ impl SettingsView {
     }
 
     /// 组件设置页；`with_chrome` 为 false 时用于管道详情，不渲染页签与启用开关。
-    fn render_component_page_with_chrome(
+    pub(super) fn render_component_page_with_chrome(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -517,14 +706,17 @@ impl SettingsView {
     ) -> AnyElement {
         let Some(schema) = self.component_schema() else {
             return div()
-                .p_4()
+                .p_6()
+                .text_size(px(13.0))
                 .text_color(cx.theme().muted_foreground)
                 .child(self.tr("settings.selectComponent"))
                 .into_any_element();
         };
         let Some(component) = self.component_info().cloned() else {
             return div()
-                .p_4()
+                .p_6()
+                .text_size(px(13.0))
+                .text_color(cx.theme().muted_foreground)
                 .child(self.tr("settings.selectComponent"))
                 .into_any_element();
         };
@@ -533,46 +725,71 @@ impl SettingsView {
         let immediate = schema::is_immediate(&schema.contribution);
         let title = self.tr(&component.component_name);
         let description = self.tr(&component.component_description);
+        let fg = cx.theme().foreground;
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let danger = cx.theme().danger;
+        let reset_armed = self.reset_armed();
+        let reset_label = if reset_armed {
+            self.tr("settings.resetConfirmPositive")
+        } else {
+            self.tr("settings.reset")
+        };
 
-        v_flex()
-            .w_full()
-            .min_h_0()
-            .px(px(24.0))
-            .pt(px(16.0))
-            .pb(px(16.0))
-            .gap_3()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_size(px(20.0))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(div().flex_1())
-                    .when(with_chrome, |this| {
-                        this.child(
-                            Switch::new("settings-component-enabled")
-                                .checked(component.enabled)
-                                .on_click(cx.listener(|this, checked, _, cx| {
-                                    if *checked
-                                        != this.component_info().is_some_and(|info| info.enabled)
-                                    {
-                                        this.toggle_enabled(cx);
-                                    }
-                                })),
-                        )
-                    }),
-            )
-            .when(with_chrome && !tabs.is_empty(), |this| {
+        let utilities = h_flex()
+            .flex_shrink_0()
+            .gap(px(12.0))
+            .items_center()
+            .when(immediate, |this| {
                 this.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(muted)
+                        .child(self.tr("settings.autoSave")),
+                )
+            })
+            .child(
+                div()
+                    .id("settings-reset")
+                    .px(px(6.0))
+                    .py(px(3.0))
+                    .rounded(px(4.0))
+                    .text_size(px(12.0))
+                    .when(reset_armed, |this| {
+                        this.text_color(danger).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(!reset_armed, |this| {
+                        this.text_color(muted)
+                            .hover(move |style| style.text_color(fg))
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx)))
+                    .child(reset_label),
+            )
+            .when(with_chrome, |this| {
+                this.child(
+                    Switch::new("settings-component-enabled")
+                        .checked(component.enabled)
+                        .small()
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            if *checked != this.component_info().is_some_and(|info| info.enabled) {
+                                this.toggle_enabled(cx);
+                            }
+                        })),
+                )
+            });
+
+        let header = if with_chrome && tabs.len() > 1 {
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
+                .border_b_1()
+                .border_color(border)
+                .child(
                     h_flex()
                         .flex_wrap()
-                        .gap(px(32.0))
-                        .border_b_1()
-                        .border_color(cx.theme().border)
+                        .gap(px(20.0))
                         .children(tabs.into_iter().map(|tab| {
                             let selected =
                                 self.selected_component() == Some(tab.component_id.as_str());
@@ -580,17 +797,18 @@ impl SettingsView {
                             let tab_label = self.tr(&tab.component_name);
                             div()
                                 .id(format!("settings-tab-{}", tab.component_id))
-                                .pb(px(8.0))
+                                .pb(px(10.0))
                                 .border_b_2()
-                                .text_size(px(14.0))
+                                .text_size(px(13.5))
                                 .when(selected, |this| {
-                                    this.text_color(cx.theme().primary)
-                                        .border_color(cx.theme().primary)
+                                    this.text_color(fg)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .border_color(fg)
                                 })
                                 .when(!selected, |this| {
-                                    this.text_color(cx.theme().foreground)
+                                    this.text_color(muted)
                                         .border_color(cx.theme().transparent)
-                                        .hover(|style| style.text_color(cx.theme().primary))
+                                        .hover(move |style| style.text_color(fg))
                                 })
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.select_component(&id, None, window, cx);
@@ -599,57 +817,49 @@ impl SettingsView {
                                 .into_any_element()
                         })),
                 )
+                .child(div().pb(px(8.0)).child(utilities))
+                .into_any_element()
+        } else {
+            h_flex()
+                .w_full()
+                .pb(px(12.0))
+                .border_b_1()
+                .border_color(border)
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(utilities)
+                .into_any_element()
+        };
+
+        v_flex()
+            .w_full()
+            .max_w(px(820.0))
+            .min_h_0()
+            .px(if with_chrome { px(28.0) } else { px(20.0) })
+            .pt(px(20.0))
+            .pb(px(28.0))
+            .gap(px(10.0))
+            .child(header)
+            .when(!description.is_empty(), |this| {
+                this.child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(muted)
+                        .child(description),
+                )
             })
-            .child(
-                div()
-                    .text_size(px(13.0))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(description),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("settings-save")
-                            .label(self.tr("settings.save"))
-                            .primary()
-                            .small()
-                            .disabled(!self.is_dirty() || immediate)
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    )
-                    .child(
-                        Button::new("settings-discard")
-                            .label(self.tr("settings.discard"))
-                            .outline()
-                            .small()
-                            .disabled(!self.is_dirty())
-                            .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
-                    )
-                    .child(
-                        Button::new("settings-reset")
-                            .label(if self.reset_armed() {
-                                self.tr("settings.resetConfirmPositive")
-                            } else {
-                                self.tr("settings.reset")
-                            })
-                            .outline()
-                            .small()
-                            .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))),
-                    )
-                    .when(immediate, |this| {
-                        this.child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(self.tr("settings.autoSave")),
-                        )
-                    }),
-            )
             .child(self.render_form(window, cx))
             .into_any_element()
     }
 
-    /// schema 表单主体。
+    /// schema 表单主体：无卡片套娃，采用分组小标 + 水平细线清单。
     fn render_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(schema) = self.component_schema() else {
             return div().into_any_element();
@@ -666,6 +876,9 @@ impl SettingsView {
 
         let mut groups: Vec<(String, Vec<OwnedField>)> = Vec::new();
         for field in fields {
+            if !self.field_visible(&field.ui, &[]) {
+                continue;
+            }
             let group = field.ui.group.clone().unwrap_or_default();
             if let Some((_, items)) = groups.iter_mut().find(|(name, _)| *name == group) {
                 items.push(field);
@@ -674,36 +887,45 @@ impl SettingsView {
             }
         }
 
-        let border = cx.theme().border;
-        let mut form = v_flex().gap_3();
         if groups.is_empty() {
+            let empty_key = if !self.filter_query().trim().is_empty() {
+                "settings.searchNoResults"
+            } else {
+                "settings.noConfigurableFields"
+            };
             return div()
-                .p_4()
+                .py(px(24.0))
+                .text_size(px(13.0))
                 .text_color(cx.theme().muted_foreground)
-                .child(self.tr("settings.noConfigurableFields"))
+                .child(self.tr(empty_key))
                 .into_any_element();
         }
-        for (group, fields) in groups {
+
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let mut form = v_flex().w_full();
+        for (group_index, (group, fields)) in groups.into_iter().enumerate() {
             let group_label = (!group.is_empty()).then(|| self.tr(&group));
-            let fields = self.render_object_fields(fields, &[], window, cx);
+            let rendered = self.render_object_fields(fields, &[], window, cx);
             if let Some(group_label) = group_label {
                 form = form.child(
                     v_flex()
-                        .border_1()
-                        .border_color(border)
-                        .rounded(px(6.0))
-                        .p_3()
-                        .gap_3()
+                        .w_full()
+                        .pt(if group_index == 0 { px(8.0) } else { px(22.0) })
                         .child(
                             div()
-                                .text_size(px(14.0))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .pb(px(6.0))
+                                .border_b_1()
+                                .border_color(border)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(muted)
                                 .child(group_label),
                         )
-                        .child(fields),
+                        .child(rendered),
                 );
             } else {
-                form = form.child(fields);
+                form = form.child(rendered);
             }
         }
         form.into_any_element()
@@ -717,25 +939,38 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut list = v_flex().gap(px(14.0));
-        for field in fields {
-            if !self.field_visible(&field.ui, scope) {
-                continue;
-            }
+        let mut list = v_flex().w_full();
+        let visible_fields: Vec<OwnedField> = fields
+            .into_iter()
+            .filter(|field| self.field_visible(&field.ui, scope))
+            .collect();
+        let total = visible_fields.len();
+        for (index, field) in visible_fields.into_iter().enumerate() {
             let mut path = scope.to_vec();
             path.push(Segment::Key(field.key.clone()));
-            list = list.child(self.render_field(&field, &path, scope, true, window, cx));
+            let draw_divider = scope.is_empty() && index + 1 < total;
+            list = list.child(self.render_field(
+                &field,
+                &path,
+                scope,
+                true,
+                draw_divider,
+                window,
+                cx,
+            ));
         }
         list.into_any_element()
     }
 
-    /// 渲染单个字段。
+    /// 渲染单个字段：按控件类型智能分派「左文右控」水平行或「上下宽幅」行。
+    #[allow(clippy::too_many_arguments)]
     fn render_field(
         &mut self,
         field: &OwnedField,
         path: &[Segment],
         scope: &[Segment],
         show_label: bool,
+        draw_divider: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -751,35 +986,20 @@ impl SettingsView {
             .filter(|note| !note.is_empty());
         let read_only = field.ui.read_only;
 
-        let mut body = v_flex().gap_1().py_1();
-        if show_label {
-            body = body.child(
-                h_flex()
-                    .gap(px(4.0))
-                    .items_center()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(14.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .child(label),
-                    )
-                    .when(!description.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(13.0))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!("— {description}")),
-                        )
-                    }),
-            );
-        }
-
         let is_color = matches!(&widget, WidgetHint::Color);
+        let is_number = matches!(&widget, WidgetHint::Number);
         let widget_kind = widget.clone();
+        let has_data_select_binding = matches!(widget_kind, WidgetHint::Select)
+            && matches!(field.ui.action, Some(FieldAction::Data(_)));
+        let select_option_count = if matches!(widget_kind, WidgetHint::Select) {
+            if has_data_select_binding {
+                self.data_options(path).map(|o| o.len()).unwrap_or(0)
+            } else {
+                string_options(&field.schema).len()
+            }
+        } else {
+            0
+        };
         let array_widget = matches!(
             widget_kind,
             WidgetHint::List
@@ -799,11 +1019,13 @@ impl SettingsView {
             let label = self.action_label(&action);
             Some(self.render_action_button(path, scope, read_only, action, label, cx))
         });
-        if array_widget {
-            if let Some(button) = action_button.take() {
-                body = body.child(button);
-            }
-        }
+
+        let inline_row = show_label
+            && scope.is_empty()
+            && !has_data_select_binding
+            && action_button.is_none()
+            && is_inline_row_widget(&widget_kind, select_option_count);
+
         let control = match widget {
             WidgetHint::Toggle => {
                 let checked = current.as_bool().unwrap_or(false);
@@ -816,7 +1038,9 @@ impl SettingsView {
                     }))
                     .into_any_element()
             }
-            WidgetHint::Select => self.render_select(field, path, &current, read_only, window, cx),
+            WidgetHint::Select => {
+                self.render_select(field, path, &current, read_only, inline_row, window, cx)
+            }
             WidgetHint::MultiSelect => self.render_multi(field, path, &current, read_only, cx),
             WidgetHint::Path { mode } => {
                 let path = path.to_vec();
@@ -825,6 +1049,7 @@ impl SettingsView {
                     .input(&path)
                     .map(|input| {
                         Input::new(&input)
+                            .small()
                             .w_full()
                             .disabled(read_only)
                             .into_any_element()
@@ -838,11 +1063,13 @@ impl SettingsView {
                     });
                 let directory = matches!(mode, zerolaunch_plugin_api::config::PathMode::Directory);
                 h_flex()
-                    .gap_2()
-                    .child(div().flex_1().child(input))
+                    .gap(px(8.0))
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(input))
                     .child(
                         Button::new(format!("settings-path-{}", path_id(&path)))
                             .label(self.tr("settings.selectPath"))
+                            .outline()
                             .small()
                             .disabled(read_only)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -860,12 +1087,12 @@ impl SettingsView {
                     self.ensure_image(&path, &value_text, window, cx);
                 }
                 h_flex()
-                    .gap_2()
+                    .gap(px(8.0))
                     .items_center()
                     .when_some(self.image(&path), |this, image| {
                         this.child(
                             img(ImageSource::Image(image))
-                                .size(px(40.0))
+                                .size(px(36.0))
                                 .rounded(px(4.0)),
                         )
                     })
@@ -884,6 +1111,7 @@ impl SettingsView {
                             } else {
                                 self.tr("settings.imageSelect")
                             })
+                            .outline()
                             .small()
                             .disabled(read_only)
                             .on_click(cx.listener({
@@ -904,6 +1132,7 @@ impl SettingsView {
                         this.child(
                             Button::new(format!("settings-image-clear-{}", path_id(&path)))
                                 .label(self.tr("settings.imageClear"))
+                                .outline()
                                 .small()
                                 .disabled(read_only)
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -915,10 +1144,10 @@ impl SettingsView {
                     .into_any_element()
             }
             WidgetHint::Font { action, component } => {
-                self.render_font(path, &action, &component, read_only, window, cx)
+                self.render_font(path, &action, &component, read_only, inline_row, window, cx)
             }
             WidgetHint::Hotkey { require_modifier } => {
-                self.render_hotkey(path, &current, read_only, require_modifier, cx)
+                self.render_hotkey(path, &current, read_only, require_modifier, inline_row, cx)
             }
             WidgetHint::Text | WidgetHint::Textarea | WidgetHint::Number | WidgetHint::Color => {
                 let path = path.to_vec();
@@ -927,6 +1156,7 @@ impl SettingsView {
                     .input(&path)
                     .map(|input| {
                         Input::new(&input)
+                            .small()
                             .w_full()
                             .disabled(read_only)
                             .into_any_element()
@@ -938,12 +1168,29 @@ impl SettingsView {
                             .child(value.clone())
                             .into_any_element()
                     });
-                let mut row = h_flex().gap_2().items_center();
-                row = row.child(div().flex_1().child(input));
-                if is_color {
-                    if let Some(color) = parse_hex_color(&value) {
-                        row = row.child(div().size(px(20.0)).rounded(px(4.0)).bg(rgb(color)));
+                let input_box = if inline_row {
+                    if is_number {
+                        div().w(px(110.0)).font_family("Consolas").child(input)
+                    } else if is_color {
+                        div().w(px(136.0)).font_family("Consolas").child(input)
+                    } else {
+                        div().w(px(240.0)).child(input)
                     }
+                } else {
+                    div().flex_1().min_w_0().child(input)
+                };
+                let mut row = h_flex().gap(px(8.0)).items_center().child(input_box);
+                if is_color {
+                    let swatch = theme::parse_css_color(&value);
+                    row = row.child(
+                        div()
+                            .size(px(24.0))
+                            .flex_shrink_0()
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(cx.theme().input)
+                            .when_some(swatch, |this, color| this.bg(color)),
+                    );
                 }
                 row.into_any_element()
             }
@@ -957,27 +1204,77 @@ impl SettingsView {
             }
         };
 
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+
+        if inline_row {
+            let meta = v_flex()
+                .flex_1()
+                .min_w_0()
+                .pr(px(24.0))
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label),
+                )
+                .when(!description.is_empty(), |this| {
+                    this.child(div().text_size(px(12.0)).text_color(muted).child(description))
+                })
+                .when_some(note, |this, note| {
+                    this.child(div().text_size(px(11.0)).text_color(muted).child(note))
+                });
+            return h_flex()
+                .w_full()
+                .py(px(12.0))
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
+                .when(draw_divider, |this| this.border_b_1().border_color(border))
+                .child(meta)
+                .child(div().flex_shrink_0().child(control))
+                .into_any_element();
+        }
+
+        let mut body = v_flex()
+            .w_full()
+            .gap(px(8.0))
+            .py(if show_label { px(14.0) } else { px(2.0) })
+            .when(draw_divider, |this| this.border_b_1().border_color(border));
+        if show_label {
+            body = body.child(
+                v_flex()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(label),
+                    )
+                    .when(!description.is_empty(), |this| {
+                        this.child(div().text_size(px(12.0)).text_color(muted).child(description))
+                    }),
+            );
+        }
+        if array_widget {
+            if let Some(button) = action_button.take() {
+                body = body.child(button);
+            }
+        }
         body = body.child(control);
         if let Some(button) = action_button {
             body = body.child(button);
         }
         if show_label {
             if let Some(note) = note {
-                body = body.child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(note),
-                );
+                body = body.child(div().text_size(px(11.0)).text_color(muted).child(note));
             }
         }
         body.into_any_element()
     }
 
-    /// 渲染字段动作按钮。
-    /// 参数：path/scope - 字段路径与作用域；read_only - 是否只读；action - 动作；
-    ///       label - 动作标签；cx - 视图上下文。
-    /// 返回：动作按钮。
+    /// 渲染字段动作按钮（内容自适应宽度）。
     fn render_action_button(
         &self,
         path: &[Segment],
@@ -992,7 +1289,7 @@ impl SettingsView {
         let scope = scope.to_vec();
         Button::new(format!("settings-action-{}", path_id(&path)))
             .label(if loading { "...".to_string() } else { label })
-            .w(px(140.0))
+            .outline()
             .small()
             .disabled(read_only || loading)
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1009,15 +1306,14 @@ impl SettingsView {
     }
 
     /// 渲染系统字体选择器。
-    /// 参数：path - 字段路径；action/component - 字体来源动作与组件；current - 当前值；
-    ///       read_only - 是否只读；window/cx - GPUI 上下文。
-    /// 返回：带跟随系统与重试的字体控件。
+    #[allow(clippy::too_many_arguments)]
     fn render_font(
         &mut self,
         path: &[Segment],
         action: &str,
         component: &Option<String>,
         read_only: bool,
+        inline_row: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1025,18 +1321,23 @@ impl SettingsView {
         self.ensure_fonts(&source, window, cx);
         let path = path.to_vec();
         let value = self.value(&path).map(text_value).unwrap_or_default();
-        let mut row = h_flex().gap_2().items_center();
+        let mut row = h_flex().gap(px(6.0)).items_center();
         if self.fonts_loaded(&source) {
             let select = self.font_select(&path, &source, &value, read_only, window, cx);
-            row = row.child(
+            let box_el = if inline_row {
+                div()
+                    .w(px(210.0))
+                    .child(Select::new(&select).small().w_full().disabled(read_only))
+            } else {
                 div()
                     .flex_1()
-                    .child(Select::new(&select).w_full().disabled(read_only)),
-            );
+                    .min_w_0()
+                    .child(Select::new(&select).small().w_full().disabled(read_only))
+            };
+            row = row.child(box_el);
         } else if self.font_failed(&source) {
             row = row.child(
                 div()
-                    .flex_1()
                     .text_size(px(12.0))
                     .text_color(cx.theme().muted_foreground)
                     .child(self.tr("settings.fontLoadFailed")),
@@ -1045,6 +1346,7 @@ impl SettingsView {
             row = row.child(
                 Button::new(format!("settings-font-retry-{}", path_id(&path)))
                     .label(self.tr("settings.retry"))
+                    .outline()
                     .small()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.retry_fonts(&source_for_retry, cx);
@@ -1054,10 +1356,9 @@ impl SettingsView {
         } else {
             row = row.child(
                 div()
-                    .flex_1()
                     .text_size(px(12.0))
                     .text_color(cx.theme().muted_foreground)
-                    .child("..."),
+                    .child("…"),
             );
         }
         if !value.is_empty() {
@@ -1065,6 +1366,7 @@ impl SettingsView {
             row = row.child(
                 Button::new(format!("settings-font-clear-{}", path_id(&path)))
                     .label(self.tr("settings.fontFollowSystem"))
+                    .outline()
                     .small()
                     .disabled(read_only)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1075,16 +1377,14 @@ impl SettingsView {
         row.into_any_element()
     }
 
-    /// 渲染快捷键录制控件。
-    /// 参数：path - 字段路径；current - 当前值；read_only - 是否只读；
-    ///       require_modifier - 是否要求修饰键；cx - 视图上下文。
-    /// 返回：可点击进入录制态的控件。
+    /// 渲染快捷键录制控件（录制态朱砂红边框提示）。
     fn render_hotkey(
         &mut self,
         path: &[Segment],
         current: &Value,
         read_only: bool,
         require_modifier: bool,
+        inline_row: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = path.to_vec();
@@ -1098,23 +1398,49 @@ impl SettingsView {
             value.clone()
         };
         let path_for_click = path.clone();
-        let mut row = h_flex().gap_2().items_center();
-        row = row.child(
-            div().flex_1().child(
-                Button::new(format!("settings-hotkey-{}", path_id(&path)))
-                    .label(display)
-                    .w_full()
-                    .disabled(read_only)
-                    .on_click(cx.listener(move |this, _, _window, cx| {
-                        this.start_hotkey_recording(path_for_click.clone(), require_modifier, cx);
-                    })),
-            ),
-        );
+        let border = if recording {
+            cx.theme().primary
+        } else {
+            cx.theme().input
+        };
+        let fg = if recording {
+            cx.theme().primary
+        } else if value.is_empty() {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().foreground
+        };
+        let recorder = div()
+            .id(format!("settings-hotkey-{}", path_id(&path)))
+            .h(px(28.0))
+            .px(px(10.0))
+            .when(inline_row, |this| this.min_w(px(140.0)))
+            .when(!inline_row, |this| this.flex_1())
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.0))
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(border)
+            .font_family("Consolas")
+            .text_size(px(12.0))
+            .text_color(fg)
+            .when(read_only, |this| this.opacity(0.5))
+            .on_click(cx.listener(move |this, _, _window, cx| {
+                if !read_only {
+                    this.start_hotkey_recording(path_for_click.clone(), require_modifier, cx);
+                }
+            }))
+            .child(display);
+
+        let mut row = h_flex().gap(px(6.0)).items_center().child(recorder);
         if !value.is_empty() && !read_only {
             let path_for_clear = path.clone();
             row = row.child(
                 Button::new(format!("settings-hotkey-clear-{}", path_id(&path)))
                     .label(self.tr("settings.clear"))
+                    .outline()
                     .small()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_value(&path_for_clear, Value::String(String::new()), window, cx);
@@ -1124,13 +1450,15 @@ impl SettingsView {
         row.into_any_element()
     }
 
-    /// 下拉/枚举字段用选项芯片呈现。
+    /// 枚举选择：≤ 4 项且水平行时用一体化分段控件（反色高亮），否则用高对比平铺选项。
+    #[allow(clippy::too_many_arguments)]
     fn render_select(
         &mut self,
         field: &OwnedField,
         path: &[Segment],
         current: &Value,
         read_only: bool,
+        segmented: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1153,6 +1481,7 @@ impl SettingsView {
                 .input(&path)
                 .map(|input| {
                     Input::new(&input)
+                        .small()
                         .w_full()
                         .disabled(read_only)
                         .into_any_element()
@@ -1165,16 +1494,61 @@ impl SettingsView {
                         .into_any_element()
                 });
         }
+
         let selected = current.as_str().unwrap_or_default().to_string();
         let path = path.to_vec();
-        let mut row = h_flex().flex_wrap().gap_1();
+        let fg = cx.theme().foreground;
+        let bg = cx.theme().background;
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let strong = cx.theme().input;
+        let hover = cx.theme().list_hover;
+
+        if segmented && data_binding.is_none() && !options.is_empty() && options.len() <= 4 {
+            return h_flex()
+                .rounded(px(4.0))
+                .border_1()
+                .border_color(strong)
+                .overflow_hidden()
+                .children(options.into_iter().enumerate().map(|(idx, (value, label))| {
+                    let active = value == selected;
+                    let label = self.tr(&label);
+                    let path = path.clone();
+                    div()
+                        .id(format!("settings-select-{}-{}", value, path_id(&path)))
+                        .px(px(10.0))
+                        .h(px(26.0))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.0))
+                        .when(idx > 0, |this| this.border_l_1().border_color(border))
+                        .when(active, |this| {
+                            this.bg(fg).text_color(bg).font_weight(FontWeight::MEDIUM)
+                        })
+                        .when(!active, |this| {
+                            this.bg(bg)
+                                .text_color(muted)
+                                .hover(move |style| style.bg(hover).text_color(fg))
+                        })
+                        .when(read_only, |this| this.opacity(0.5))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if !read_only {
+                                this.set_value(&path, Value::String(value.clone()), window, cx);
+                            }
+                        }))
+                        .child(label)
+                }))
+                .into_any_element();
+        }
+
+        let mut row = h_flex().flex_wrap().gap(px(6.0)).items_center();
         if options.is_empty() && data_binding.is_some() {
             row = row.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(cx.theme().muted_foreground)
+                    .text_color(muted)
                     .child(if self.action_loading(&path) {
-                        "...".to_string()
+                        "…".to_string()
                     } else {
                         self.tr("settings.noOptions")
                     }),
@@ -1191,18 +1565,20 @@ impl SettingsView {
             row = row.child(
                 div()
                     .id(format!("settings-select-{}-{}", value, path_id(&path)))
-                    .px_2()
-                    .py_1()
+                    .px(px(10.0))
+                    .py(px(4.0))
                     .rounded(px(4.0))
                     .text_size(px(12.0))
                     .when(active, |this| {
-                        this.bg(cx.theme().accent)
-                            .text_color(cx.theme().accent_foreground)
+                        this.bg(fg)
+                            .text_color(bg)
+                            .font_weight(FontWeight::MEDIUM)
                     })
                     .when(!active, |this| {
                         this.border_1()
-                            .border_color(cx.theme().border)
-                            .hover(|style| style.bg(cx.theme().button_hover))
+                            .border_color(strong)
+                            .text_color(fg)
+                            .hover(move |style| style.bg(hover))
                     })
                     .when(read_only, |this| this.opacity(0.5))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1225,10 +1601,11 @@ impl SettingsView {
             row = row.child(
                 Button::new(format!("settings-select-refresh-{}", path_id(&path)))
                     .label(if self.action_loading(&path) {
-                        "...".to_string()
+                        "…".to_string()
                     } else {
                         label
                     })
+                    .outline()
                     .small()
                     .disabled(read_only || self.action_loading(&path))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1239,7 +1616,7 @@ impl SettingsView {
         row.into_any_element()
     }
 
-    /// 多选字段用可点击选项芯片呈现。
+    /// 多选字段用高对比反色选项芯片呈现。
     fn render_multi(
         &self,
         field: &OwnedField,
@@ -1260,7 +1637,11 @@ impl SettingsView {
             })
             .unwrap_or_default();
         let path = path.to_vec();
-        let mut row = h_flex().flex_wrap().gap_1();
+        let fg = cx.theme().foreground;
+        let bg = cx.theme().background;
+        let strong = cx.theme().input;
+        let hover = cx.theme().list_hover;
+        let mut row = h_flex().flex_wrap().gap(px(6.0));
         for (value, label) in options {
             let active = selected.iter().any(|item| item == &value);
             let label = self.tr(&label);
@@ -1269,18 +1650,20 @@ impl SettingsView {
             row = row.child(
                 div()
                     .id(format!("settings-multi-{}-{}", value, path_id(&path)))
-                    .px_2()
-                    .py_1()
+                    .px(px(10.0))
+                    .py(px(4.0))
                     .rounded(px(4.0))
                     .text_size(px(12.0))
                     .when(active, |this| {
-                        this.bg(cx.theme().accent)
-                            .text_color(cx.theme().accent_foreground)
+                        this.bg(fg)
+                            .text_color(bg)
+                            .font_weight(FontWeight::MEDIUM)
                     })
                     .when(!active, |this| {
                         this.border_1()
-                            .border_color(cx.theme().border)
-                            .hover(|style| style.bg(cx.theme().button_hover))
+                            .border_color(strong)
+                            .text_color(fg)
+                            .hover(move |style| style.bg(hover))
                     })
                     .when(read_only, |this| this.opacity(0.5))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1373,7 +1756,7 @@ impl SettingsView {
                 .child(
                     Button::new(format!("settings-add-{}", path_id(path)))
                         .label(self.tr("settings.add"))
-                        .w(px(80.0))
+                        .outline()
                         .small()
                         .disabled(!can_add)
                         .on_click(cx.listener({
@@ -1555,7 +1938,7 @@ impl SettingsView {
                     .child(
                         Button::new(format!("tag-add-{key}"))
                             .label(self.tr("settings.add"))
-                            .w(px(80.0))
+                            .outline()
                             .small()
                             .disabled(!can_add)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1664,7 +2047,7 @@ impl SettingsView {
             .child(
                 Button::new(format!("array-add-{}", path_id(path)))
                     .label(self.tr("settings.add"))
-                    .w(px(80.0))
+                    .outline()
                     .small()
                     .disabled(!can_add)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1738,6 +2121,7 @@ impl SettingsView {
                             &field_path,
                             &item_path,
                             false,
+                            false,
                             window,
                             cx,
                         )),
@@ -1771,7 +2155,7 @@ impl SettingsView {
                 div().p_2().child(
                     Button::new(format!("array-table-add-{}", path_id(path)))
                         .label(self.tr("settings.add"))
-                        .w(px(80.0))
+                        .outline()
                         .small()
                         .disabled(!can_add)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1891,7 +2275,7 @@ impl SettingsView {
                     .child(
                         Button::new(format!("md-add-{key}"))
                             .label(self.tr("settings.add"))
-                            .w(px(80.0))
+                            .outline()
                             .small()
                             .disabled(!can_add)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2012,7 +2396,7 @@ impl SettingsView {
                     .child(
                         Button::new(format!("settings-search-add-{}-{index}", path_id(&path)))
                             .label(self.tr("settings.add"))
-                            .w(px(80.0))
+                            .outline()
                             .small()
                             .disabled(read_only || exists || loading)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -3159,17 +3543,6 @@ fn text_value(value: &Value) -> String {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     }
-}
-
-/// 解析 `#RRGGBB` / `RRGGBB` 颜色。
-/// 参数：text - 颜色文本。
-/// 返回：RGB 数值；非法返回 None。
-fn parse_hex_color(text: &str) -> Option<u32> {
-    let text = text.trim().trim_start_matches('#');
-    if text.len() != 6 {
-        return None;
-    }
-    u32::from_str_radix(text, 16).ok()
 }
 
 /// 侧栏分类图标。

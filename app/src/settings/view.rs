@@ -39,6 +39,7 @@ use crate::host::{GpuiHost, HostEvent};
 use crate::search::decode_icon;
 use crate::settings::schema::{self, FieldPath, Segment};
 use crate::shell::{PluginUiHost, PluginView, Surface};
+use crate::theme;
 
 /// 当前设置页。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,8 +198,12 @@ pub struct SettingsView {
     draft: Value,
     /// 最近一次保存值。
     saved: Value,
-    /// 字段 key 过滤（来自设置项搜索）。
+    /// 字段 key 精确过滤（来自 AI 助手引用跳转）。
     field_filter: Option<String>,
+    /// 侧栏实时筛选输入框。
+    filter_input: Entity<InputState>,
+    /// 侧栏实时筛选关键词。
+    filter_query: String,
     /// 字段输入框缓存。
     inputs: HashMap<String, Entity<InputState>>,
     /// 搜索表格查询输入框缓存。
@@ -295,6 +300,9 @@ impl SettingsView {
         let assistant_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(tr(&state, "settings.assistant.placeholder"))
         });
+        let filter_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr(&state, "settings.filterPlaceholder"))
+        });
         let update_status = Some(state.get_update_checker().status());
         let components = state.get_config_manager().get_all_components();
         let selected_component = default_component_id(&components);
@@ -330,6 +338,8 @@ impl SettingsView {
             draft: json!({}),
             saved: json!({}),
             field_filter: None,
+            filter_input,
+            filter_query: String::new(),
             inputs: HashMap::new(),
             search_inputs: HashMap::new(),
             data_options: HashMap::new(),
@@ -382,6 +392,21 @@ impl SettingsView {
             },
         );
         view.subscriptions.push(assistant_subscription);
+
+        let filter_subscription = cx.subscribe_in(
+            &view.filter_input,
+            window,
+            |this, input, event, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.filter_query = input.read(cx).value().to_string();
+                    if !this.filter_query.trim().is_empty() {
+                        this.field_filter = None;
+                    }
+                    cx.notify();
+                }
+            },
+        );
+        view.subscriptions.push(filter_subscription);
 
         if let Some(component_id) = selected_component {
             let category = view.category_for_component(&component_id);
@@ -700,18 +725,109 @@ impl SettingsView {
             .find(|component| component.component_id == id)
     }
 
+    /// 侧栏筛选输入框。
+    pub(super) fn filter_input(&self) -> &Entity<InputState> {
+        &self.filter_input
+    }
+
+    /// 当前侧栏筛选关键词。
+    pub(super) fn filter_query(&self) -> &str {
+        &self.filter_query
+    }
+
+    /// 清空侧栏筛选与精确跳转过滤。
+    pub(super) fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter_query.clear();
+        self.field_filter = None;
+        self.filter_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
+    /// 读取当前持久化主题模式（`system` / `light` / `dark`）。
+    pub(super) fn current_theme_mode(&self) -> String {
+        self.state
+            .get_config_manager()
+            .get_component_setting("appearance-config", "theme")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .filter(|v| matches!(v.as_str(), "system" | "light" | "dark"))
+            .unwrap_or_else(|| "system".to_string())
+    }
+
+    /// 从侧栏快捷切换器更新主题模式并立即同步双窗，不破坏 `appearance-config` 中其他未保存编辑。
+    pub(super) fn set_theme_mode(
+        &mut self,
+        mode: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let normalized = match mode {
+            "light" | "dark" | "system" => mode.to_string(),
+            _ => "system".to_string(),
+        };
+        let config = self.state.get_config_manager();
+        let mut settings = config
+            .get_settings("appearance-config")
+            .unwrap_or_else(|| json!({}));
+        if let Some(map) = settings.as_object_mut() {
+            map.insert("theme".to_string(), Value::String(normalized.clone()));
+        }
+        self.dirty = sync_theme_field_in_buffers(
+            self.selected_component.as_deref(),
+            &mut self.draft,
+            &mut self.saved,
+            &normalized,
+        );
+        let state = self.state.clone();
+        let host = self.host.clone();
+        let (sender, receiver) = oneshot::channel();
+        runtime::spawn(async move {
+            let result = config
+                .apply_settings("appearance-config", settings)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = sender.send(result);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = receiver.await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                match result {
+                    Ok(Ok(())) => {
+                        theme::apply_global_theme(&state, &host, cx);
+                    }
+                    Ok(Err(error)) => {
+                        this.status = Some(format!("{}: {error}", this.tr("settings.saveFailed")));
+                    }
+                    Err(_) => {
+                        this.status = Some(this.tr("settings.saveFailed"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// 字段是否应显示。
     pub(super) fn field_visible(
         &self,
         ui: &zerolaunch_plugin_api::config::FieldUiMetadata,
         scope: &[Segment],
     ) -> bool {
-        if let Some(filter) = &self.field_filter {
-            if !scope.is_empty() {
-                return true;
+        if scope.is_empty() {
+            let key = ui.pointer.rsplit('/').next().unwrap_or(&ui.pointer);
+            if let Some(filter) = &self.field_filter {
+                if key != filter.as_str() {
+                    return false;
+                }
             }
-            if ui.pointer.rsplit('/').next() != Some(filter.as_str()) {
-                return false;
+            if !self.filter_query.trim().is_empty() {
+                let label = self.tr(&ui.label);
+                let description = self.tr(&ui.description);
+                if !matches_field_filter(&self.filter_query, key, &label, &description) {
+                    return false;
+                }
             }
         }
         schema::is_visible(ui, &self.draft, scope)
@@ -2992,11 +3108,18 @@ impl SettingsView {
     fn on_host_event(&mut self, event: HostEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             HostEvent::ConfigChanged { component_id, .. } => {
+                if component_id == "appearance-config" {
+                    theme::apply_global_theme(&self.state, &self.host, cx);
+                }
                 if self.selected_component.as_deref() == Some(component_id.as_str()) && !self.dirty
                 {
                     self.load_component(window, cx);
                 }
                 self.components = self.state.get_config_manager().get_all_components();
+            }
+            HostEvent::SystemThemeChanged => {
+                theme::apply_global_theme(&self.state, &self.host, cx);
+                cx.notify();
             }
             HostEvent::PluginInstalled { .. } => {
                 self.components = self.state.get_config_manager().get_all_components();
@@ -3211,6 +3334,64 @@ fn text_kind(schema: &SchemaNode) -> TextKind {
     }
 }
 
+/// 字段过滤匹配：按字段 key、本地化标签、说明做大小写不敏感子串匹配。
+pub(super) fn matches_field_filter(
+    query: &str,
+    key: &str,
+    label: &str,
+    description: &str,
+) -> bool {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return true;
+    }
+    key.to_lowercase().contains(&needle)
+        || label.to_lowercase().contains(&needle)
+        || description.to_lowercase().contains(&needle)
+}
+
+/// 判断字段控件是否适合左右水平对齐行（紧凑控件走左文右控，复杂/宽幅控件走上下堆叠）。
+pub(super) fn is_inline_row_widget(widget: &WidgetHint, option_count: usize) -> bool {
+    match widget {
+        WidgetHint::Toggle
+        | WidgetHint::Number
+        | WidgetHint::Color
+        | WidgetHint::Hotkey { .. }
+        | WidgetHint::Font { .. }
+        | WidgetHint::Text => true,
+        WidgetHint::Select => option_count > 0 && option_count <= 4,
+        WidgetHint::Textarea
+        | WidgetHint::Path { .. }
+        | WidgetHint::Image { .. }
+        | WidgetHint::MultiSelect
+        | WidgetHint::List
+        | WidgetHint::Tags
+        | WidgetHint::Table
+        | WidgetHint::Cards
+        | WidgetHint::MasterDetail
+        | WidgetHint::SearchTable => false,
+    }
+}
+
+/// 在侧栏快捷切换主题时同步 `appearance-config` 的 `draft`/`saved`，
+/// 不覆盖用户在表单里对其他字段的未保存修改，且保持干净状态不被误标脏。
+pub(super) fn sync_theme_field_in_buffers(
+    selected_component: Option<&str>,
+    draft: &mut Value,
+    saved: &mut Value,
+    mode: &str,
+) -> bool {
+    if selected_component == Some("appearance-config") {
+        if let Some(map) = draft.as_object_mut() {
+            map.insert("theme".to_string(), Value::String(mode.to_string()));
+        }
+        if let Some(map) = saved.as_object_mut() {
+            map.insert("theme".to_string(), Value::String(mode.to_string()));
+        }
+    }
+    draft != saved
+}
+
 /// 生成字体列表来源键 `(component_id, action)`，让同来源字段共享一次字体枚举请求。
 /// 参数：component - 字段显式声明的动作所属组件；selected_component - 当前选中的设置组件；action - 动作名。
 /// 返回：稳定的 `(component_id, action)` 去重键。
@@ -3228,7 +3409,11 @@ fn font_source_key(
 
 #[cfg(test)]
 mod tests {
-    use super::font_source_key;
+    use super::{
+        font_source_key, is_inline_row_widget, matches_field_filter, sync_theme_field_in_buffers,
+    };
+    use serde_json::json;
+    use zerolaunch_plugin_api::config::{PathMode, WidgetHint};
 
     /// 同组件多个字体字段未显式指定组件时应落到同一个来源键，避免重复枚举系统字体。
     #[test]
@@ -3249,5 +3434,95 @@ mod tests {
         assert_eq!(search_bar, result_item);
         assert_eq!(search_bar, explicit_same);
         assert_ne!(search_bar, other_component);
+    }
+
+    #[test]
+    fn matches_field_filter_matches_key_label_and_description_case_insensitively() {
+        assert!(matches_field_filter("", "theme", "主题", "选择浅色或深色"));
+        assert!(matches_field_filter("THEME", "theme", "主题", "选择浅色或深色"));
+        assert!(matches_field_filter("外观", "bg_primary", "外观背景", "窗口主色"));
+        assert!(matches_field_filter(
+            "windows",
+            "theme",
+            "主题",
+            "跟随 Windows 系统主题"
+        ));
+        assert!(!matches_field_filter("hotkey", "theme", "主题", "颜色"));
+    }
+
+    #[test]
+    fn is_inline_row_widget_splits_compact_and_wide_controls() {
+        assert!(is_inline_row_widget(&WidgetHint::Toggle, 0));
+        assert!(is_inline_row_widget(&WidgetHint::Number, 0));
+        assert!(is_inline_row_widget(&WidgetHint::Color, 0));
+        assert!(is_inline_row_widget(
+            &WidgetHint::Hotkey {
+                require_modifier: true
+            },
+            0
+        ));
+        assert!(is_inline_row_widget(
+            &WidgetHint::Font {
+                action: "list_fonts".into(),
+                component: None,
+            },
+            0
+        ));
+        assert!(is_inline_row_widget(&WidgetHint::Text, 0));
+        assert!(is_inline_row_widget(&WidgetHint::Select, 3));
+        assert!(is_inline_row_widget(&WidgetHint::Select, 4));
+        assert!(!is_inline_row_widget(&WidgetHint::Select, 5));
+        assert!(!is_inline_row_widget(&WidgetHint::Textarea, 0));
+        assert!(!is_inline_row_widget(
+            &WidgetHint::Path {
+                mode: PathMode::Directory
+            },
+            0
+        ));
+        assert!(!is_inline_row_widget(&WidgetHint::MultiSelect, 3));
+        assert!(!is_inline_row_widget(&WidgetHint::List, 0));
+        assert!(!is_inline_row_widget(&WidgetHint::Tags, 0));
+        assert!(!is_inline_row_widget(&WidgetHint::Table, 0));
+        assert!(!is_inline_row_widget(&WidgetHint::Cards, 0));
+        assert!(!is_inline_row_widget(&WidgetHint::MasterDetail, 0));
+        assert!(!is_inline_row_widget(&WidgetHint::SearchTable, 0));
+    }
+
+    #[test]
+    fn sync_theme_field_preserves_unsaved_edits_and_keeps_clean_state_clean() {
+        let mut draft = json!({ "theme": "system", "window_width": 800.0 });
+        let mut saved = draft.clone();
+        let dirty = sync_theme_field_in_buffers(
+            Some("appearance-config"),
+            &mut draft,
+            &mut saved,
+            "dark",
+        );
+        assert!(!dirty);
+        assert_eq!(draft["theme"], "dark");
+        assert_eq!(saved["theme"], "dark");
+
+        draft["window_width"] = json!(900.0);
+        let dirty = sync_theme_field_in_buffers(
+            Some("appearance-config"),
+            &mut draft,
+            &mut saved,
+            "light",
+        );
+        assert!(dirty);
+        assert_eq!(draft["theme"], "light");
+        assert_eq!(saved["theme"], "light");
+        assert_eq!(draft["window_width"], 900.0);
+
+        let mut other_draft = json!({ "hotkey": "Alt+Space" });
+        let mut other_saved = other_draft.clone();
+        let dirty = sync_theme_field_in_buffers(
+            Some("hotkey-config"),
+            &mut other_draft,
+            &mut other_saved,
+            "dark",
+        );
+        assert!(!dirty);
+        assert!(other_draft.get("theme").is_none());
     }
 }
