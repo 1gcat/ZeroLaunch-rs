@@ -1,12 +1,12 @@
 ---
 name: optimize-rules
-description: 分析并优化 .omp/rules/ 文件，修复过时内容、缺失覆盖、冗余规则和未记录的约束。在重构后规则与代码脱节时使用，或当 Claude 开始忽略/误用规则时使用。
+description: 分析并优化 .agents/rules/ 文件，修复过时内容、缺失覆盖、冗余规则和未记录的约束。在重构后规则与代码脱节时使用，或当 Claude 开始忽略/误用规则时使用。
 argument-hint: "[范围: all | <规则文件名>]"
 ---
 
 ## 用途
 
-审计并更新 `.omp/rules/` 文件，使其保持准确、精准、精简。本技能会在规则文本与实际代码之间进行系统性的交叉比对，然后应用修复。
+审计并更新 `.agents/rules/` 文件，使其保持准确、精准、精简。本技能会在规则文本与实际代码之间进行系统性的交叉比对，然后应用修复。
 
 ## 触发时机
 
@@ -14,7 +14,7 @@ argument-hint: "[范围: all | <规则文件名>]"
 
 ## TTSR 规则结构
 
-本技能审计的 `.omp/rules/*.md` 文件是 TTSR（Time-Traveling Stream Rules）规则，通过 frontmatter 中的 `condition`（触发正则）和 `scope`（流范围）决定**何时触发**和**在哪触发**。
+本技能审计的 `.agents/rules/*.md` 文件是 TTSR（Time-Traveling Stream Rules）规则，通过 frontmatter 中的 `condition`（触发正则）和 `scope`（流范围）决定**何时触发**和**在哪触发**。
 
 ### 数据流向
 
@@ -52,7 +52,7 @@ argument-hint: "[范围: all | <规则文件名>]"
 
 ### 第一阶段：并行发现（6 个 agent）
 
-如果传入了 `args`（如 `".omp/RULES.md"` 或 `"plugin-system.md"`），则所有 Agent **只分析指定的规则文件**。如果 `args` 为 `"all"` 或未传入，则分析全部 `.omp/rules/*.md` 文件。
+如果传入了 `args`（如 `".agents/RULES.md"` 或 `"plugin-system.md"`），则所有 Agent **只分析指定的规则文件**。如果 `args` 为 `"all"` 或未传入，则分析全部 `.agents/rules/*.md` 文件。
 
 同时启动六个 Explore agent，各负责一个维度：
 
@@ -109,7 +109,7 @@ argument-hint: "[范围: all | <规则文件名>]"
 
 **Agent 3 — 新模式发现**
 
-- 运行 `.omp/skills/optimize-rules/scripts/git-changes.sh` 识别近期的结构变更（优先找与远程默认分支的 merge-base → 显示分支全量变更；找不到时回退到最近 15 个提交）
+- 运行 `.agents/skills/optimize-rules/scripts/git-changes.sh` 识别近期的结构变更（优先找与远程默认分支的 merge-base → 显示分支全量变更；找不到时回退到最近 15 个提交）
 - 通过 `codegraph_explore` 搜索新引入的模块、新 trait、新事件通道、新依赖方向等
 - 报告：需要文档化的新约束/新模式（重构中产生但尚未在规则中体现的架构约定）
 - 报告格式：
@@ -158,7 +158,7 @@ argument-hint: "[范围: all | <规则文件名>]"
 1. **需要修改的文件** — 按严重程度排序（最严重排最前）
 2. **每个文件的具体改动** — 增、删、改的具体内容
 3. **需要新增的规则** — 重构中产生但尚未文档化的模式
-4. **违反最佳实践** — 按 `.omp/RULES.md`（工程纪律）和 `.omp/rules/`（条件规则）的最佳实践需要收紧、拆分或删除的规则
+4. **违反最佳实践** — 按 `.agents/RULES.md`（工程纪律）和 `.agents/rules/`（条件规则）的最佳实践需要收紧、拆分或删除的规则
 5. **冲突规则** — 两条或多条规则之间存在矛盾，需要再次审查，决定保留哪条、删除哪条
 
 ### 第三阶段：呈现计划

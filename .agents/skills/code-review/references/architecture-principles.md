@@ -12,12 +12,12 @@
 
 | 代码类别 | 必须放在 | 不可放在 | 依据 |
 |---------|---------|---------|------|
-| GPUI 窗口、面板、设置视图 | `app/src/` | 后端库 | .omp/AGENTS.md |
+| GPUI 窗口、面板、设置视图 | `app/src/` | 后端库 | AGENTS.md |
 | 配置类型（Settings、Schema） | `core/config/` | plugin_framework/ | config.md |
-| 插件框架类型（SessionDispatcher、PluginManager、Registry） | `plugin_framework/` | core/ | .omp/AGENTS.md |
-| 内置插件实现 | `builtin_plugin/` | plugin_framework/（框架不含具体实现） | .omp/AGENTS.md |
+| 插件框架类型（SessionDispatcher、PluginManager、Registry） | `plugin_framework/` | core/ | AGENTS.md |
+| 内置插件实现 | `builtin_plugin/` | plugin_framework/（框架不含具体实现） | AGENTS.md |
 | 平台操作（shell、窗口、托盘） | `app/src/tray.rs`、`crates/zerolaunch-rs/src/window/`、`sdk.rs` | 业务核心、视图内直接调平台 API | 平台能力经 Host/PluginHost 端口 |
-| 通用工具函数 | `utils/` | 任何业务模块 | .omp/AGENTS.md |
+| 通用工具函数 | `utils/` | 任何业务模块 | AGENTS.md |
 
 **检查方式**：LLM 按上表逐条核对变更文件的放置；新增 struct/函数必须归类到对应模块。
 

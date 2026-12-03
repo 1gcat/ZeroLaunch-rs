@@ -19,9 +19,8 @@ These instructions supplement the OMP base harness. The default OMP tool policy,
 - `edit` / `write` error on failure; a successful return IS the confirmation. Do not re-read a file just to check that your edit applied. (OMP: "NEVER re-audit an applied edit".)
 
 **Compilation feedback loop (Rust) — project-specific:**
-- After a non-trivial change to `.rs` files, run `cargo check` via the `bash` tool before yielding. This is build verification (part of the Verify phase), NOT an audit of the edit.
-- If `cargo check` fails on files you modified, the failure is blocking — fix it.
-- You can also use `lsp diagnostics` to get in-editor error locations.
+- During iteration after a non-trivial change to `.rs` files, run `cargo check` via the shell tool (or inspect `lsp diagnostics`) for fast build feedback.
+- Before final handoff after any Rust/Cargo change, complete the full Cargo verification workflow (`fmt` / `check` / `clippy` / `test`) defined in root `AGENTS.md`. Any failure is blocking — fix it.
 
 ---
 
@@ -72,13 +71,13 @@ These instructions supplement the OMP base harness. The default OMP tool policy,
 - `app/` + 6 crates + `zerolaunch-cli`. A `pub` change in any crate can ripple through dependents.
 - `crates/plugin-api` changes affect `plugin-host`, `plugin-sdk-rust`, AND `crates/zerolaunch-rs` / `app`.
 
-**Compilation is the minimum bar:**
-- `cargo check` must pass with zero errors after any Rust change.
+**Verification is mandatory:**
+- All Rust/Cargo changes must pass the full Cargo verification flow in root `AGENTS.md` (zero errors, zero Clippy warnings, tests passing).
 - Platform-specific code in `crates/platform-windows/` is normal — this is Windows-only.
 
 **Rules system — TTSR auto-injects domain rules:**
-- `.omp/RULES.md` is always in context (engineering discipline).
-- `.omp/rules/*.md` are TTSR rules. They auto-inject when you `read`, `edit`, or `write` files matching their scope globs. You do NOT need to manually `read rule://<name>`.
+- `.agents/RULES.md` is always in context (engineering discipline).
+- `.agents/rules/*.md` are TTSR rules. They auto-inject when you `read`, `edit`, or `write` files matching their scope globs. You do NOT need to manually `read rule://<name>`.
 - If a rule failed to auto-inject and you see a gap, only then `read rule://<name>` manually.
 
 **Dependency:** This assumes `omp-rules-migration-plan.md` Phase 1 and Phase 2 are complete. If TTSR rules still use `globs` frontmatter instead of `condition`+`scope`, they will NOT auto-inject and must be read manually.

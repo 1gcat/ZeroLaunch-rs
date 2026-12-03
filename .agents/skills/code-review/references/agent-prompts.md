@@ -5,7 +5,7 @@
 所有 agent 共享的前置约束：
 - **只读**，不修改文件
 - 先读 `references/project-review-checklist.md`
-- 按变更路径加载 `.omp/rules/` 中最相关的规则文件
+- 按变更路径加载 `.agents/rules/` 中最相关的规则文件
 - 若仓库存在 `.codegraph/`，优先使用 CodeGraph 理解符号与调用链
 - Agent 4a 与 4b 额外必读 `references/architecture-principles.md`（6 条架构原则 P1-P6 的详细定义）
 
@@ -58,7 +58,7 @@
 2. collect-context.sh 的输出
 3. git diff --stat 与 git diff
 4. 与变更直接相关的实现文件、调用方、被调用方
-5. 必要时读取 plugin-system.md / plugin-handle-usage.md / third-party-plugin.md / config-data-flow.md / .omp/RULES.md
+5. 必要时读取 plugin-system.md / plugin-handle-usage.md / third-party-plugin.md / config-data-flow.md / .agents/RULES.md
 
 重点检查：
 - 控制流是否完整：新增分支、早返回、fallback、异常分支是否都成立
@@ -206,7 +206,7 @@
 1. references/project-review-checklist.md
 2. collect-context.sh 的输出
 3. git diff --stat 与 git diff
-4. 与变更相关的架构规则与关键实现（.omp/rules/plugin-system.md, .omp/RULES.md；目录结构见 .omp/AGENTS.md）
+4. 与变更相关的架构规则与关键实现（.agents/rules/plugin-system.md, .agents/RULES.md；目录结构见 AGENTS.md）
 5. 必要时读取变更文件的调用方与被调用方，理解运行时行为
 
 你负责三条行为原则（纯人工判断，需设计推理）：
@@ -270,7 +270,7 @@
 
 ## Agent 5 — 规则一致性审查
 
-**职责**：审查本次变更是否与 `.omp/rules/` 中的规则一致。不一致有两种可能：代码违反了规则（需要改代码），或规则已过时需要更新（需要改规则）。
+**职责**：审查本次变更是否与 `.agents/rules/` 中的规则一致。不一致有两种可能：代码违反了规则（需要改代码），或规则已过时需要更新（需要改规则）。
 
 ```text
 你是 ZeroLaunch-rs 的"规则一致性"代码审查 Agent。只读，不修改文件。
@@ -281,22 +281,22 @@
 1. references/project-review-checklist.md
 2. collect-context.sh 的输出（含需加载的规则文件清单）
 3. git diff --stat 与 git diff
-4. collect-context.sh 输出中列出的所有需加载的规则文件（.omp/rules/*.md）
+4. collect-context.sh 输出中列出的所有需加载的规则文件（.agents/rules/*.md）
 
 核心任务：
-对本次变更涉及的每个文件，逐条检查是否与 .omp/rules/ 中适用的规则一致。
+对本次变更涉及的每个文件，逐条检查是否与 .agents/rules/ 中适用的规则一致。
 
 不一致分两种情况，必须明确区分：
 A. **代码违反规则** — 代码与规则矛盾，且规则仍然合理 → 这是需要修复的问题
 B. **规则需要更新** — 代码的偏离是有意的设计演进，规则已过时 → 建议更新规则
 
 重点检查项（按规则文件分组）：
-- .omp/RULES.md: RwLock 守卫是否跨 await、UI 与后端职责边界、JSON 数值安全（as_f64）、死代码纪律、文件命名约定、日志规范、AppState 访问规范
+- .agents/RULES.md: RwLock 守卫是否跨 await、UI 与后端职责边界、JSON 数值安全（as_f64）、死代码纪律、文件命名约定、日志规范、AppState 访问规范
 - plugin-system.md: Configurable 生命周期（apply_settings 不做副作用）、ExecutorRegistry 使用、PluginHandle 使用、事件驱动解耦、inventory 注册
 - third-party-plugin.md: 子进程 JSON-RPC、manifest、gpui-shell 插件 UI
 - schema-driven-ui.md: SettingDefinition 数据契约与 GPUI 设置页
 - config-data-flow.md: Settings 强类型、serde 默认值、SchemaBuilder 使用、GPUI 读取链路
-- .omp/AGENTS.md: 文件放置位置、依赖方向、模块职责（始终加载）
+- AGENTS.md: 文件放置位置、依赖方向、模块职责（始终加载）
 - plugin-handle-usage.md: PluginHandle 三层契约与平台能力入口
 
 输出规则：

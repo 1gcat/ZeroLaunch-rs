@@ -16,7 +16,8 @@ use gpui_kit::{
 };
 use serde_json::Value;
 use zerolaunch_plugin_api::config::{
-    DataActionBinding, FieldAction, FieldUiMetadata, SchemaKind, SchemaNode, WidgetHint,
+    ComponentType, DataActionBinding, FieldAction, FieldUiMetadata, SchemaKind, SchemaNode,
+    WidgetHint,
 };
 
 use crate::theme;
@@ -395,7 +396,8 @@ impl SettingsView {
         self.render_component_page_with_chrome(window, cx, true)
     }
 
-    /// 组件设置页；`with_chrome` 为 false 时用于管道详情，不渲染页签与启用开关。
+    /// 组件设置页；`with_chrome` 为 false 时用于管道详情，不渲染页签与启用开关；
+    /// `ComponentType::Core` 组件的启用状态不被后端消费，同样不渲染启用开关。
     pub(super) fn render_component_page_with_chrome(
         &mut self,
         window: &mut Window,
@@ -463,21 +465,24 @@ impl SettingsView {
                     .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx)))
                     .child(reset_label),
             )
-            .when(with_chrome, |this| {
-                this.child(
-                    Switch::new(format!(
-                        "settings-component-enabled-{}",
-                        component.component_id
-                    ))
-                    .checked(component.enabled)
+            .when(
+                with_chrome && component.component_type != ComponentType::Core,
+                |this| {
+                    this.child(
+                        Switch::new(format!(
+                            "settings-component-enabled-{}",
+                            component.component_id
+                        ))
+                        .checked(component.enabled)
                         .small()
                         .on_click(cx.listener(|this, checked, _, cx| {
                             if *checked != this.component_info().is_some_and(|info| info.enabled) {
                                 this.toggle_enabled(cx);
                             }
                         })),
-                )
-            });
+                    )
+                },
+            );
 
         let header = if with_chrome && tabs.len() > 1 {
             h_flex()

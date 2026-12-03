@@ -24,7 +24,7 @@ description: 总结当前代码更改，生成结构化的 commit message 或变
 ## 执行流程
 
 0. **安全检查**（仅默认模式，`--staged` 模式跳过）：
-   - 运行 `.omp/skills/summarize-changes/check-changes.sh` 获取工作区全貌：
+   - 运行 `.agents/skills/summarize-changes/check-changes.sh` 获取工作区全貌：
      - 退出码 0（无未暂存/未跟踪文件）：展示输出后直接进入步骤 0.5。
      - 退出码 1（存在未暂存或未跟踪文件）：展示输出，通过 `ask` 询问是否继续/切换 `--staged`/中止。
 

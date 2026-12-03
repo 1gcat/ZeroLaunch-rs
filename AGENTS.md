@@ -1,6 +1,8 @@
-# AGENTS.md — AI 快速导航
+# AGENTS.md — AI 协作指南与工程规范
 
 ZeroLaunch-rs 是 Windows 快捷启动器：`app/` 是 GPUI 宿主，`crates/zerolaunch-rs` 是不依赖 UI 框架的后端库。工作区没有 Tauri、Vue、Vite 或 Bun 构建链。
+
+---
 
 ## 架构（Cargo Workspace）
 
@@ -13,7 +15,7 @@ crates/plugin-sdk-rust/   → zerolaunch-plugin-sdk-rust: 第三方 Rust 插件 
 crates/platform-windows/  → zerolaunch-platform-windows: Windows 平台实现 + 工厂函数
 crates/zerolaunch-rs/     → zerolaunch-rs: 内核、内置插件、配置、插件框架、CLI HTTP、托盘/窗口端口
 zerolaunch-cli/           → zerolaunch-cli: 独立 CLI 工具 (zl query / zl plugins)
-xtask/                    → 构建编排（cargo + Inno Setup + 便携 zip + wiki 快照）
+xtask/                    → 构建编排（cargo + Inno Setup + 便携 zip + wiki 快照，被根 workspace exclude）
 ```
 
 **依赖方向**: `plugin-api ← plugin-protocol ← plugin-host ← zerolaunch-rs`、`plugin-api ← platform-windows ← zerolaunch-rs`、`plugin-api ← plugin-sdk-rust`、`app → {gpui-kit, gpui-shell, zerolaunch-rs, platform-windows, plugin-api}` — 禁止反向依赖。
@@ -124,31 +126,94 @@ ZeroLaunch-rs/
 - **注释只解释当前代码的作用**：描述行为、参数、返回、流程，不记录历史变更或备选方案。
 - **单一权威**：每个事实只存在一次；派生值由消费方计算，不复制第二份。
 
-## 构建与验证
+---
+
+## 实现完成后的 Cargo 全量校验（必须遵守）
+
+### 适用范围
+- 凡修改任意 Rust 源码（`.rs`）、`Cargo.toml`、`Cargo.lock`、`build.rs` 或被编译期嵌入的资源文件（如 `locales/`），在交付前 **MUST** 完成下方校验流程。
+- 若本次任务仅修改纯文档（如 `.md`）且未影响编译或测试，可跳过 Cargo 校验，但需在最终回复中明确说明“未涉及代码改动，已跳过 Cargo 校验”。
+
+### 标准校验流程（在仓库根目录执行）
+
+开发过程中可使用 `cargo check -p <crate>` 或 `cargo test -p <crate>` 快速迭代，但在**最后一次代码改动完成后**，**MUST** 按顺序执行以下全量校验，确保与 CI（`.github/workflows/ci.yml`）和 pre-commit 钩子（`.husky/pre-commit`）一致：
+
+1. **代码格式化（`rustfmt`）**
+   ```bash
+   cargo fmt --all
+   cargo fmt --all -- --check
+   ```
+   确保所有 workspace crate 的格式完全符合统一规范，无未格式化差异。
+
+2. **全量编译与类型检查（`cargo check`）**
+   ```bash
+   cargo check --workspace --all-targets --all-features
+   ```
+   覆盖全部 workspace 成员、所有目标（lib / bin / tests / examples / benches）及全部 feature 组合，避免跨 crate 破坏编译。
+
+3. **静态分析与 Lint（`cargo clippy`）**
+   ```bash
+   cargo clippy --workspace --all-targets --all-features -- -D warnings
+   ```
+   强制**零错误、零警告**（`-D warnings`）。
+
+4. **全量测试（`cargo test`）**
+   ```bash
+   cargo test --workspace --all-features
+   ```
+   运行所有单元测试、集成测试与文档测试（doctest），确保无回归。
+
+### 专项场景补充校验
+
+根据实际改动范围，命中以下场景时同步执行对应命令：
+
+- **改动 `xtask/` 时**（`xtask` 被 root `Cargo.toml` 的 `workspace.exclude` 排除，根 workspace 命令不会覆盖它）：
+  ```bash
+  cargo fmt --manifest-path xtask/Cargo.toml -- --check
+  cargo check --manifest-path xtask/Cargo.toml --all-targets
+  cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
+  ```
+- **改动宿主能力或插件协议时**（涉及 `PluginHandle`、`HostApi`、`crates/plugin-api`、`crates/plugin-protocol`、`crates/plugin-host`、`crates/plugin-sdk-rust`）：
+  ```bash
+  cargo test -p zerolaunch-rs --test host_api_exposure
+  ```
+  验证宿主能力暴露审计与 CI 保持一致。
+- **改动待发布 crate 的清单或打包文件列表时**（如 `crates/plugin-api`）：
+  ```bash
+  cargo package -p zerolaunch-plugin-api --allow-dirty --no-verify
+  ```
+- **编译提示缺少内置 wiki 快照时**（`crates/zerolaunch-rs/assets/wiki/` 按 `.gitignore` 不入库，由 `build.rs` 内嵌）：
+  需先在 `xtask/` 目录同步快照，再重新执行校验：
+  ```bash
+  cd xtask && cargo run --bin xtask sync-wiki
+  ```
+
+### 开发运行与打包命令
 
 ```bash
 # 开发运行
 cargo run -p zerolaunch-gpui
 
-# 全 workspace 检查
-cargo check --workspace
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace
-
-# 安装包 / 便携包（需要 Inno Setup 6 的 iscc）
+# 安装包 / 便携包（需要 Inno Setup 6 的 iscc；便携包通过 portable feature 将数据目录解析到 exe 同目录）
 cd xtask
 cargo run --bin xtask build-installer --arch x64
 cargo run --bin xtask build-portable --arch x64
 ```
 
-构建前如提示缺少 wiki 快照，先运行 `cargo run --bin xtask sync-wiki`。便携包通过 `portable` feature 把数据目录解析到 exe 所在目录。
+### 执行与汇报纪律
+
+- **禁止过期验证**：每次校验完成后如再次修改了代码，**MUST** 重新执行完整校验；禁止引用修改前的成功输出作为最终证明。
+- **禁止绕过校验**：**MUST NOT** 通过随意添加 `#[allow(...)]`、`#[ignore]`、注释断言或删除既有测试来消除告警或掩盖失败。若某处确实需要抑制特定 Clippy 规则，必须限定在最小作用域并附带中文注释说明原因。
+- **如实汇报结果**：交付回复中应简明列出本次实际运行的校验命令与通过情况；若因环境缺失或外部依赖导致某项无法执行/失败，**MUST** 原样报告失败命令与关键错误信息，绝不声称“校验已通过”。
+
+---
 
 ## 从哪里开始
 
-- **AI 约束规则** → `.omp/RULES.md` + `.omp/rules/`（TTSR 条件规则）
+- **AI 约束规则** → `.agents/RULES.md` + `.agents/rules/`（条件规则）
+- **可复用操作技能** → `.agents/skills/`
 - **第三方插件开发** → `crates/plugin-api/README.md`
 - **构建与发布** → `xtask/README.md`、`installer/zerolaunch.iss`
-- **可复用操作技能** → `.omp/skills/`
 
 ## CodeGraph
 

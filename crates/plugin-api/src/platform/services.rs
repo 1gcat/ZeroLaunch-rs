@@ -7,7 +7,7 @@
 //! 由平台 crate 的工厂函数（如 platform-windows 的 `windows_platform_services`）
 //! 一次性构造并注入宿主；测试通过 mock 桩构造。能力集（PlatformCapabilities）
 //! 与实现集合在同一模块声明；新增平台能力时须同步扩展两者（同步链见
-//! .omp/rules/add-platform-capability.md）。
+//! .agents/rules/add-platform-capability.md）。
 
 use std::sync::Arc;
 

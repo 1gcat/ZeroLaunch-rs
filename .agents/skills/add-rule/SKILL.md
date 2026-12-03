@@ -1,12 +1,12 @@
 ---
 name: add-rule
-description: 分析规则需求，设计 TTSR 规则的 frontmatter（condition、scope），生成 .omp/rules/ 下的规则文件
+description: 分析规则需求，设计 TTSR 规则的 frontmatter（condition、scope），生成 .agents/rules/ 下的规则文件
 argument-hint: "无直接参数 — 通过自然语言描述规则内容来触发"
 ---
 
 # add-rule — 新增 TTSR 规则
 
-分析用户描述的约束或模式，设计合适的 `condition` 和 `scope`，生成带 frontmatter 的 `.omp/rules/*.md` 规则文件。
+分析用户描述的约束或模式，设计合适的 `condition` 和 `scope`，生成带 frontmatter 的 `.agents/rules/*.md` 规则文件。
 
 ## 触发方式
 
@@ -197,7 +197,7 @@ scope:
 
 ### 第三步：生成规则文件
 
-在 `.omp/rules/` 下创建 `<short-name>.md`，格式：
+在 `.agents/rules/` 下创建 `<short-name>.md`，格式：
 
 ```markdown
 ---
@@ -245,7 +245,7 @@ scope: <流范围 token，支持数组或逗号分隔>
 - [ ] `condition` 正则在作用范围内足够独特（不会误触发）
 - [ ] `scope` 覆盖规则约束的所有流场景和文件路径（不会漏触发）
 - [ ] 如果规则引用了具体文件路径，这些路径在磁盘上存在
-- [ ] 规则正文的路径和目录名与项目实际结构一致（检查 `.omp/AGENTS.md` 或实际文件树）
+- [ ] 规则正文的路径和目录名与项目实际结构一致（检查 `AGENTS.md` 或实际文件树）
 - [ ] YAML 中的正则转义正确——YAML 双引号中 `\.`、`\(` 会原样传递到正则（不需要额外转义）；如果用单引号+数组形式，完全不用操心转义
 - [ ] scope 中的 glob 路径在项目中确实能匹配到文件（用 `glob` 快速验证）
 - [ ] `condition` 数组的每个条目都能编译通过（非空、非纯空白、有效的正则语法）

@@ -48,4 +48,4 @@ scope: "tool:read(crates/zerolaunch-rs/src/builtin_plugin/**), tool:edit(crates/
 
 ## 依赖方向
 
-见 `.omp/AGENTS.md` 的顶层目录职责表。
+见 `AGENTS.md` 的顶层目录职责表。

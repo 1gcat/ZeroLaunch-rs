@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: 面向 ZeroLaunch-rs 的项目专属代码审查技能。对当前工作区、staged 变更、当前分支全量变更、指定 git range 或最近 N 次 commit 的聚合变更进行多 agent 并行审查，重点验证逻辑正确性、确认是否引入新回归、检查架构边界耦合、以及验证与 .omp/rules/ 规则的一致性。
+description: 面向 ZeroLaunch-rs 的项目专属代码审查技能。对当前工作区、staged 变更、当前分支全量变更、指定 git range 或最近 N 次 commit 的聚合变更进行多 agent 并行审查，重点验证逻辑正确性、确认是否引入新回归、检查架构边界耦合、以及验证与 .agents/rules/ 规则的一致性。
 argument-hint: "[范围: working-tree | --staged | branch | <git range> | 最近 N 次 commit]"
 ---
 
@@ -13,7 +13,7 @@ argument-hint: "[范围: working-tree | --staged | branch | <git range> | 最近
 3. **新回归** — 严格只计"变更前没有、变更后出现"的问题
 4. **架构结构（4a）** — 代码放置、类型边界、依赖方向（P1/P2/P3，P2/P3 有脚本兜底）
 5. **架构行为（4b）** — 职责域解耦、通信方式、接口复用、**过度设计检测**（P4/P5/P6 + 设计债，纯人工判断）
-6. **规则一致性** — 与 `.omp/rules/` 的规定是否一致（不一致可能是代码违反规则，也可能是规则已过时需更新）
+6. **规则一致性** — 与 `.agents/rules/` 的规定是否一致（不一致可能是代码违反规则，也可能是规则已过时需更新）
 
 ## 触发方式
 
@@ -38,7 +38,7 @@ argument-hint: "[范围: working-tree | --staged | branch | <git range> | 最近
 
 ```bash
 # mode 取值: working-tree | staged | branch | range | commits
-bash .omp/skills/code-review/scripts/collect-context.sh <mode> [range_or_n]
+bash .agents/skills/code-review/scripts/collect-context.sh <mode> [range_or_n]
 ```
 
 脚本一次性输出：变更统计、按子系统分组的文件清单、子系统交叉数、需加载的规则文件、**依赖方向检查（确定性，workspace crate + 后端内部模块层级）**、构建/lint 建议、大 commit 分类表。
@@ -56,7 +56,7 @@ bash .omp/skills/code-review/scripts/collect-context.sh <mode> [range_or_n]
 - **只读**，不修改文件
 - 先读 `references/project-review-checklist.md`
 - 阅读第一阶段脚本输出的上下文报告
-- 按变更路径加载 `.omp/rules/` 中最相关的规则文件
+- 按变更路径加载 `.agents/rules/` 中最相关的规则文件
 - 若存在 `.codegraph/`，优先使用 CodeGraph
 
 | Agent          | 职责                         | 严重程度上限     |
@@ -66,7 +66,7 @@ bash .omp/skills/code-review/scripts/collect-context.sh <mode> [range_or_n]
 | 3 — 新回归     | 仅计本次引入的回归           | 阻塞             |
 | 4a — 架构结构  | P1 放置/P2 类型边界/P3 层级  | 阻塞             |
 | 4b — 架构行为  | P4 职责域解耦/P5 通信/P6 复用 + 过度设计检测 | 阻塞（设计债定级中/低） |
-| 5 — 规则一致性 | 与 `.omp/rules/` 的一致性    | 阻塞（A 类违规） |
+| 5 — 规则一致性 | 与 `.agents/rules/` 的一致性    | 阻塞（A 类违规） |
 
 Agent 5 的核心区分：不一致发现分为 **A 类**（代码违反规则，需改代码）和 **B 类**（规则已过时，需更新规则）。A 类问题使用阻塞级提示。
 
@@ -110,7 +110,7 @@ Agent 5 的核心区分：不一致发现分为 **A 类**（代码违反规则�
 
 结构化审查结论生成后，**必须**将完整审查报告写入文件：
 
-- **目录**: `.omp/skills/code-review/reports/`（若不存在，使用 `mkdir -p` 创建）
+- **目录**: `.agents/skills/code-review/reports/`（若不存在，使用 `mkdir -p` 创建）
 - **文件名格式**: `code-review-YYYY-MM-DD-简短摘要.md`
   - `YYYY-MM-DD` 为审查执行当天的日期
   - `简短摘要` 描述审查范围，如 `working-tree`、`main-to-HEAD`、`staged`、`last-3-commits`、`review-plugin-system` 等（使用英文 kebab-case）
@@ -132,7 +132,7 @@ Agent 5 的核心区分：不一致发现分为 **A 类**（代码违反规则�
 - 同步锁守卫不得跨 `await`（`parking_lot`/`std::sync`/`DashMap` 等；`tokio::sync` 异步锁豁免）
 - workspace 依赖方向 + 后端内部模块层级不可反转（`check-deps-direction.sh` 确定性检查）
 - 类型职责边界（P2）：类型定义位置编码职责，职责决定使用范围；LLM 按方法论判断所有类型含新增
-- 代码必须与 `.omp/rules/` 中的规定一致；不一致时区分"代码违反规则"与"规则已过时"
+- 代码必须与 `.agents/rules/` 中的规定一致；不一致时区分"代码违反规则"与"规则已过时"
 
 ## 脚本清单
 

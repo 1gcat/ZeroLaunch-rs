@@ -123,7 +123,7 @@ classify_subsystem() {
         installer/*)                   CLASSIFY_SUB="installer" ;;
         # --- config / meta ----------------------------------------------------
         crates/zerolaunch-rs/Cargo.toml|Cargo.toml) CLASSIFY_SUB="workspace-config" ;;
-        .omp/rules/*)               CLASSIFY_SUB="rules" ;;
+        .agents/rules/*)               CLASSIFY_SUB="rules" ;;
         *)                             CLASSIFY_SUB="other" ;;
     esac
 }
@@ -138,7 +138,7 @@ is_core_subsystem() {
 }
 
 # --- Rule file selection (frontmatter-driven) -----------------------------
-# Rule files in .omp/rules/ declare their own applicability via the `scope`
+# Rule files in .agents/rules/ declare their own applicability via the `scope`
 # field in their YAML frontmatter — the SAME frontmatter omp (oh-my-pi)
 # parses natively via its TS parseFrontmatter + buildRuleFromMarkdown.
 #
@@ -225,7 +225,7 @@ _classify_rule_file() {
     printf '%s' "$globs"
 }
 
-# Initialize the rule cache by scanning .omp/rules/ once (lazy, idempotent).
+# Initialize the rule cache by scanning .agents/rules/ once (lazy, idempotent).
 _init_rule_cache() {
     [ "$_RULES_INITIALIZED" = "1" ] && return 0
     _RULES_INITIALIZED=1
@@ -237,7 +237,7 @@ _init_rule_cache() {
 
     while IFS= read -r f; do
         [ -z "$f" ] && continue
-        relpath=".omp/rules/${f##*/}"
+        relpath=".agents/rules/${f##*/}"
         cls="$(_classify_rule_file "$f")"
         if [ "$cls" = "ALWAYS" ]; then
             _RULE_ALWAYS="${_RULE_ALWAYS:+$_RULE_ALWAYS }$relpath"
@@ -248,15 +248,15 @@ _init_rule_cache() {
     done < <(find "$rules_dir" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort)
 }
 
-# Map a repo-relative path to the .omp/rules/*.md files that govern it.
+# Map a repo-relative path to the .agents/rules/*.md files that govern it.
 # Sets the global variable MAP_RULES (space-separated paths relative to repo root).
 map_rules_for_path() {
     _init_rule_cache
 
-    # .omp/RULES.md and .omp/AGENTS.md are always attached (project-wide
+    # .agents/RULES.md and AGENTS.md are always attached (project-wide
     # engineering discipline + directory/dependency conventions).
-    local result=" .omp/RULES.md .omp/AGENTS.md"
-    local seen=" .omp/RULES.md .omp/AGENTS.md"
+    local result=" .agents/RULES.md AGENTS.md"
+    local seen=" .agents/RULES.md AGENTS.md"
     local r g
     local -a garr
 

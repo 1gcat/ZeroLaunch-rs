@@ -22,7 +22,7 @@ permissions:
     - Bash(git status *)
     - Bash(git diff *)
     - Bash(git show *)
-    - Bash(bash .omp/skills/summarize-changes/check-changes.sh)
+    - Bash(bash .agents/skills/summarize-changes/check-changes.sh)
 
 # 启用代码智能（LSP）
 # rust-analyzer 已经在 PATH 上，omp 自动发现
@@ -36,4 +36,4 @@ lsp:
 debug:
   enabled: true
 
-# MCP 配置通过 .omp/mcp.json 独立管理
+# MCP 配置通过根目录 .mcp.json 独立管理

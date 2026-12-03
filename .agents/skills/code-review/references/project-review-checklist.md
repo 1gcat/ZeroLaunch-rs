@@ -18,5 +18,5 @@
 7. **GPUI 视图是薄展示层**：业务逻辑、文件/进程/平台操作必须留在后端库
 8. **跨进程契约只有插件 JSON-RPC 与 CLI HTTP**：字段名使用明确的 serde rename
 9. **kernel / CLI / 插件 Host dispatch 只做装配与转发**，不是业务逻辑容器
-10. **同步锁守卫不得跨 await**：`parking_lot`/`std::sync`/`DashMap` 等同步锁守卫 MUST 在 `.await` 前释放（守卫 `!Send` 或阻塞式，跨 await 会让 future `!Send` / 阻塞同锁任务）；`tokio::sync::*` 异步锁豁免。优先以 `cargo clippy::await_holding_lock` 确定性结论为准。详见 `.omp/RULES.md`
-11. **代码必须与 .omp/rules/ 规定一致**；不一致时区分 A 类（代码违反规则，需改代码）和 B 类（规则已过时，需更新规则）
+10. **同步锁守卫不得跨 await**：`parking_lot`/`std::sync`/`DashMap` 等同步锁守卫 MUST 在 `.await` 前释放（守卫 `!Send` 或阻塞式，跨 await 会让 future `!Send` / 阻塞同锁任务）；`tokio::sync::*` 异步锁豁免。优先以 `cargo clippy::await_holding_lock` 确定性结论为准。详见 `.agents/RULES.md`
+11. **代码必须与 .agents/rules/ 规定一致**；不一致时区分 A 类（代码违反规则，需改代码）和 B 类（规则已过时，需更新规则）

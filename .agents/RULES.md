@@ -61,4 +61,4 @@
 ## 验证纪律
 
 - 对可编译验证的问题（trait bound、Send/Sync、生命周期、编译器行为等），MUST 编写最小可复现代码（如临时 crate）实测；NEVER 仅凭记忆、推理或搜索得出结论。
-- 涉及 `sdk.rs`、`core/`、`plugin_framework/`、`kernel.rs` 的改动，MUST 跑 `cargo check` 零错误后再交付（APPEND_SYSTEM 已要求任何 `.rs` 改动后执行）。
+- 任意 Rust 源码或 Cargo 清单改动交付前，MUST 按根目录 `AGENTS.md` 的「实现完成后的 Cargo 全量校验」流程完成 `fmt` / `check` / `clippy` / `test` 校验并零错误、零警告通过。
