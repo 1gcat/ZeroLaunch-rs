@@ -735,15 +735,6 @@ impl SettingsView {
         &self.filter_query
     }
 
-    /// 清空侧栏筛选与精确跳转过滤。
-    pub(super) fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.filter_query.clear();
-        self.field_filter = None;
-        self.filter_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        cx.notify();
-    }
-
     /// 读取当前持久化主题模式（`system` / `light` / `dark`）。
     pub(super) fn current_theme_mode(&self) -> String {
         self.state
@@ -3336,12 +3327,7 @@ fn text_kind(schema: &SchemaNode) -> TextKind {
 }
 
 /// 字段过滤匹配：按字段 key、本地化标签、说明做大小写不敏感子串匹配。
-pub(super) fn matches_field_filter(
-    query: &str,
-    key: &str,
-    label: &str,
-    description: &str,
-) -> bool {
+pub(super) fn matches_field_filter(query: &str, key: &str, label: &str, description: &str) -> bool {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return true;
@@ -3442,8 +3428,18 @@ mod tests {
     #[test]
     fn matches_field_filter_matches_key_label_and_description_case_insensitively() {
         assert!(matches_field_filter("", "theme", "主题", "选择浅色或深色"));
-        assert!(matches_field_filter("THEME", "theme", "主题", "选择浅色或深色"));
-        assert!(matches_field_filter("外观", "bg_primary", "外观背景", "窗口主色"));
+        assert!(matches_field_filter(
+            "THEME",
+            "theme",
+            "主题",
+            "选择浅色或深色"
+        ));
+        assert!(matches_field_filter(
+            "外观",
+            "bg_primary",
+            "外观背景",
+            "窗口主色"
+        ));
         assert!(matches_field_filter(
             "windows",
             "theme",
@@ -3495,23 +3491,15 @@ mod tests {
     fn sync_theme_field_preserves_unsaved_edits_and_keeps_clean_state_clean() {
         let mut draft = json!({ "theme": "system", "window_width": 800.0 });
         let mut saved = draft.clone();
-        let dirty = sync_theme_field_in_buffers(
-            Some("appearance-config"),
-            &mut draft,
-            &mut saved,
-            "dark",
-        );
+        let dirty =
+            sync_theme_field_in_buffers(Some("appearance-config"), &mut draft, &mut saved, "dark");
         assert_eq!(dirty, Some(false));
         assert_eq!(draft["theme"], "dark");
         assert_eq!(saved["theme"], "dark");
 
         draft["window_width"] = json!(900.0);
-        let dirty = sync_theme_field_in_buffers(
-            Some("appearance-config"),
-            &mut draft,
-            &mut saved,
-            "light",
-        );
+        let dirty =
+            sync_theme_field_in_buffers(Some("appearance-config"), &mut draft, &mut saved, "light");
         assert_eq!(dirty, Some(true));
         assert_eq!(draft["theme"], "light");
         assert_eq!(saved["theme"], "light");

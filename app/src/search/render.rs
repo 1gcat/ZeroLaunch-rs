@@ -48,7 +48,8 @@ impl Render for SearchView {
                     let w = (f32::from(bounds.size.width) - 2.0).max(0.0);
                     let h = footer_height.min((f32::from(bounds.size.height) - 2.0).max(0.0));
                     if w > 0.0 && h > 0.0 {
-                        let y = f32::from(bounds.origin.y) + f32::from(bounds.size.height) - 1.0 - h;
+                        let y =
+                            f32::from(bounds.origin.y) + f32::from(bounds.size.height) - 1.0 - h;
                         let footer_bounds = Bounds::new(
                             point(px(f32::from(bounds.origin.x) + 1.0), px(y)),
                             size(px(w), px(h)),
@@ -112,11 +113,13 @@ impl Render for SearchView {
                     .p(px(1.0))
                     .when(immersive, |this| this.child(self.render_immersive(cx)))
                     .when(!immersive, |this| {
-                        this.child(self.render_search_bar(!collapsed, cx))
-                            .when(!collapsed, |this| {
+                        this.child(self.render_search_bar(!collapsed, cx)).when(
+                            !collapsed,
+                            |this| {
                                 this.child(self.render_body(cx))
                                     .child(self.render_footer(cx))
-                            })
+                            },
+                        )
                     }),
             )
             .child(border_overlay)
@@ -497,9 +500,7 @@ impl SearchView {
                         div()
                             .h(px(34.0))
                             .rounded(px(4.0))
-                            .when(invalid, |this| {
-                                this.border_1().border_color(palette.danger)
-                            })
+                            .when(invalid, |this| this.border_1().border_color(palette.danger))
                             .child(Input::new(&field.input).w_full()),
                     )
             }))

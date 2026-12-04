@@ -1531,8 +1531,9 @@ impl SearchView {
         self.metrics = Metrics::from_config(&config);
         self.palette = SearchPalette::from_config(&config, self.is_dark);
         let placeholder = search_placeholder(&self.state, &config);
-        self.input
-            .update(cx, |state, cx| state.set_placeholder(placeholder, window, cx));
+        self.input.update(cx, |state, cx| {
+            state.set_placeholder(placeholder, window, cx)
+        });
         self.sync_bg_image(window, cx);
         self.resize(window);
         cx.notify();
@@ -1901,7 +1902,8 @@ mod tests {
         let mut metrics = Metrics::from_config(&config);
         metrics.footer_height = 0.0;
         let h = compute_window_height(Mode::Search, &metrics, 3, false, false, false, 0);
-        let expected = 2.0 + metrics.search_bar_height + 1.0 + 12.0 + 3.0 * (metrics.item_height + 2.0);
+        let expected =
+            2.0 + metrics.search_bar_height + 1.0 + 12.0 + 3.0 * (metrics.item_height + 2.0);
         assert_eq!(h, expected);
     }
 

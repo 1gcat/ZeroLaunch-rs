@@ -274,9 +274,7 @@ pub fn decode_image_bytes(bytes: Vec<u8>) -> Option<Arc<Image>> {
         let head_len = bytes.len().min(512);
         let head = String::from_utf8_lossy(&bytes[..head_len]);
         let prefix = head.trim_start_matches('\u{feff}').trim_start();
-        if prefix.starts_with("<svg")
-            || (prefix.starts_with("<?xml") && prefix.contains("<svg"))
-        {
+        if prefix.starts_with("<svg") || (prefix.starts_with("<?xml") && prefix.contains("<svg")) {
             ImageFormat::Svg
         } else {
             return None;

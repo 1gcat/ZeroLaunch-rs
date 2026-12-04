@@ -228,11 +228,7 @@ fn build_g2_rect_path(
     builder.build().ok()
 }
 
-fn emit_corner(
-    builder: &mut PathBuilder,
-    c: &G2Corner,
-    map: impl Fn(f32, f32) -> Point<Pixels>,
-) {
+fn emit_corner(builder: &mut PathBuilder, c: &G2Corner, map: impl Fn(f32, f32) -> Point<Pixels>) {
     // 1. 入段 G2 过渡（仅当存在延伸段时绘制）
     if (c.arc_start.0).abs() > 1e-4 || (c.arc_start.1 - c.p).abs() > 1e-4 {
         builder.cubic_bezier_to(
@@ -259,9 +255,7 @@ fn emit_corner(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        build_g2_fill_path, build_g2_stroke_path, compute_g2_corner, DEFAULT_SMOOTHING,
-    };
+    use super::{build_g2_fill_path, build_g2_stroke_path, compute_g2_corner, DEFAULT_SMOOTHING};
     use gpui_kit::{point, px, size, Bounds};
 
     fn cubic_curvature_at_0(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32)) -> f32 {
@@ -283,7 +277,10 @@ mod tests {
         let p0 = (0.0, corner.p);
         let k0 = cubic_curvature_at_0(p0, corner.in_ctrl1, corner.in_ctrl2);
         let k1 = cubic_curvature_at_1(corner.in_ctrl1, corner.in_ctrl2, corner.arc_start);
-        assert!(k0.abs() < 1e-5, "straight-edge join must be G2 (k=0), got {k0}");
+        assert!(
+            k0.abs() < 1e-5,
+            "straight-edge join must be G2 (k=0), got {k0}"
+        );
         assert!(
             (k1 - 1.0 / r).abs() < 1e-4,
             "arc join must be G2 (k=1/r={}), got {k1}",

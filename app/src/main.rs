@@ -21,9 +21,8 @@ use std::sync::Arc;
 use gpui_kit::base::Root;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{
-    point, px, size, transparent_black, App, AppContext as _, Bounds, Styled as _,
-    TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind,
-    WindowOptions,
+    point, px, size, transparent_black, App, AppContext as _, Bounds, Styled as _, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions,
 };
 use zerolaunch_platform_windows::{
     acquire_single_instance, exe_dir, start_system_theme_monitor, windows_platform_services,
@@ -282,6 +281,7 @@ fn open_settings_window(
             origin,
             size: size(px(logical_width), px(logical_height)),
         })),
+        window_min_size: Some(size(px(920.), px(580.))),
         focus: false,
         show: false,
         kind: WindowKind::Normal,

@@ -180,10 +180,7 @@ pub fn parse_css_color(text: &str) -> Option<Hsla> {
             .into(),
         );
     }
-    if let Some(inner) = lower
-        .strip_prefix("rgb(")
-        .and_then(|s| s.strip_suffix(')'))
-    {
+    if let Some(inner) = lower.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
         let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
         if parts.len() != 3 {
             return None;
@@ -294,9 +291,10 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
 
     Theme::change(mode, None, cx);
     Theme::update(cx, |theme| {
-        theme.font_size = px(13.5);
-        theme.radius = px(4.);
-        theme.radius_lg = px(6.);
+        theme.font_size = px(16.);
+        theme.mono_font_size = px(13.);
+        theme.radius = px(6.);
+        theme.radius_lg = px(8.);
         theme.window_radius = px(0.);
         theme.shadow = false;
 
@@ -352,10 +350,14 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.title_bar = rgb(0x121212).into();
             theme.colors.title_bar_border = rgb(0x2b2b2b).into();
             theme.colors.tab_bar = rgb(0x121212).into();
+            theme.colors.tab_bar_segmented = rgb(0x282828).into();
             theme.colors.tab = rgb(0x181818).into();
             theme.colors.tab_active = rgb(0x181818).into();
             theme.colors.tab_foreground = rgb(0x8a8a8e).into();
             theme.colors.tab_active_foreground = rgb(0xececec).into();
+            theme.colors.link = primary;
+            theme.colors.link_hover = rgb(0xec6d4b).into();
+            theme.colors.link_active = rgb(0xcf4d2b).into();
             theme.colors.ring = rgb(0xe55934).into();
             theme.colors.caret = rgb(0xe55934).into();
             theme.colors.switch = rgb(0x3d3d3d).into();
@@ -428,10 +430,14 @@ pub fn apply_global_theme(state: &AppState, host: &GpuiHost, cx: &mut App) -> bo
             theme.colors.title_bar = rgb(0xf4f4f4).into();
             theme.colors.title_bar_border = rgb(0xdfdfdf).into();
             theme.colors.tab_bar = rgb(0xf4f4f4).into();
+            theme.colors.tab_bar_segmented = rgb(0xebebed).into();
             theme.colors.tab = rgb(0xffffff).into();
             theme.colors.tab_active = rgb(0xffffff).into();
             theme.colors.tab_foreground = rgb(0x6e6e73).into();
             theme.colors.tab_active_foreground = rgb(0x141414).into();
+            theme.colors.link = primary;
+            theme.colors.link_hover = rgb(0xc53e1e).into();
+            theme.colors.link_active = rgb(0xae3519).into();
             theme.colors.ring = rgb(0xd94826).into();
             theme.colors.caret = rgb(0xd94826).into();
             theme.colors.switch = rgb(0xc8c8cc).into();
@@ -484,10 +490,7 @@ mod tests {
                 a: 1.0,
             },
         );
-        assert_rgba_near(
-            parse_css_color("#d94826").expect("#d94826"),
-            rgb(0xd94826),
-        );
+        assert_rgba_near(parse_css_color("#d94826").expect("#d94826"), rgb(0xd94826));
         assert_rgba_near(
             parse_css_color("#181818cc").expect("#181818cc"),
             Rgba {
