@@ -3,11 +3,12 @@
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     px, size, App, AppContext as _, Context, Entity, Focusable as _, Image, KeyDownEvent,
-    ObjectFit, ScrollHandle, Subscription, Task, Window,
+    Keystroke, ObjectFit, ScrollHandle, Subscription, Task, Window,
 };
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -16,7 +17,9 @@ use zerolaunch_plugin_api::common::ImageUtils;
 use zerolaunch_plugin_api::host::CacheLevel;
 use zerolaunch_plugin_api::plugin::PluginKind;
 use zerolaunch_plugin_api::PluginHost as _;
-use zerolaunch_plugin_api::{Query, QueryResponse};
+use zerolaunch_plugin_api::{
+    PanelInteraction, PanelKeyAction, PanelQueryTrigger, Query, QueryResponse,
+};
 use zerolaunch_rs_lib::core::config::exclusion_settings::ExclusionKind;
 use zerolaunch_rs_lib::core::config::ConfigManager;
 use zerolaunch_rs_lib::core::host::Host as _;
@@ -34,7 +37,8 @@ use crate::theme::{self, SearchPalette};
 
 use super::model::{
     available_exclude_kinds, decode_icon, decode_image_bytes, parse_inline_args, ActionInfo,
-    ExcludeState, InlineState, Mode, PanelState, ParamField, ParamState, QueryOutcome, SearchItem,
+    ExcludeState, InlineState, Mode, PanelInputMatch, PanelState, ParamField, ParamState,
+    QueryOutcome, SearchItem,
 };
 
 /// 外观与窗口尺寸参数。
@@ -278,6 +282,14 @@ pub struct SearchView {
     pub(super) params: Option<ParamState>,
     /// 插件面板状态。
     pub(super) panel: Option<PanelState>,
+    /// 当前插件面板的交互契约（由 `SessionStateEvent::Plugin` 下发）。
+    panel_interaction: Option<PanelInteraction>,
+    /// 当前插件面板的本地输入匹配模型（由 `SessionStateEvent::Plugin` 下发）。
+    panel_input_match: Option<PanelInputMatch>,
+    /// `OnEnter` 模式下输入已变更、尚未发起确认查询的标记。
+    panel_query_dirty: bool,
+    /// 插件面板输入防抖任务（新输入替换并取消旧任务）。
+    panel_debounce_task: Option<Task<()>>,
     /// 第三方插件脚本视图。
     pub(super) plugin_view: Option<PluginView>,
     /// 插件脚本加载错误。
@@ -419,6 +431,10 @@ impl SearchView {
             inline: None,
             params: None,
             panel: None,
+            panel_interaction: None,
+            panel_input_match: None,
+            panel_query_dirty: false,
+            panel_debounce_task: None,
             plugin_view: None,
             plugin_view_error: None,
             plugin_ui,
@@ -487,7 +503,53 @@ impl SearchView {
             return;
         }
         let raw = input.read(cx).value().to_string();
+        if self.mode == Mode::PluginPanel && self.input_belongs_to_panel(&raw) {
+            if let Some(interaction) = self.panel_interaction.clone() {
+                match interaction.query_trigger {
+                    PanelQueryTrigger::OnEnter => {
+                        self.query = raw;
+                        self.query_seq = self.query_seq.wrapping_add(1);
+                        self.query_task = None;
+                        self.confirm_in_flight = false;
+                        self.panel_query_dirty = true;
+                        self.panel_debounce_task = None;
+                        cx.notify();
+                        return;
+                    }
+                    PanelQueryTrigger::OnInput if interaction.query_debounce_ms > 0 => {
+                        self.query = raw.clone();
+                        self.query_seq = self.query_seq.wrapping_add(1);
+                        self.query_task = None;
+                        self.confirm_in_flight = false;
+                        self.panel_query_dirty = true;
+                        let delay = Duration::from_millis(interaction.query_debounce_ms);
+                        self.panel_debounce_task =
+                            Some(cx.spawn_in(window, async move |this, cx| {
+                                cx.background_executor().timer(delay).await;
+                                let _ = this.update_in(cx, |this, window, cx| {
+                                    this.panel_debounce_task = None;
+                                    this.submit_query(raw, false, window, cx);
+                                });
+                            }));
+                        cx.notify();
+                        return;
+                    }
+                    PanelQueryTrigger::OnInput => {}
+                }
+            }
+        }
+        self.panel_debounce_task = None;
+        self.panel_query_dirty = false;
         self.submit_query(raw, false, window, cx);
+    }
+
+    /// 判断输入文本是否仍归属当前插件面板（用于决定是否应用防抖或 OnEnter 拦截）。
+    /// 参数：raw - 搜索框当前原文。
+    /// 返回：无本地谓词或谓词命中时返回 true；明确脱离面板触发条件时返回 false。
+    fn input_belongs_to_panel(&self, raw: &str) -> bool {
+        self.panel_input_match
+            .as_ref()
+            .is_none_or(|matcher| matcher.matches(raw))
     }
 
     /// 发起一次 UI 查询并丢弃过期响应。
@@ -546,6 +608,12 @@ impl SearchView {
                 self.results = outcome.results;
                 self.inline = outcome.inline;
                 self.panel = outcome.panel;
+                self.panel_query_dirty = false;
+                if !matches!(self.mode, Mode::PluginPanel | Mode::PluginImmersive) {
+                    self.panel_interaction = None;
+                    self.panel_input_match = None;
+                    self.panel_debounce_task = None;
+                }
                 self.params = None;
                 self.exclude = None;
                 self.selected = 0;
@@ -773,11 +841,18 @@ impl SearchView {
         self.confirm_task = Some(task);
     }
 
-    /// 插件面板确认：有动作执行动作，否则发起确认查询。
+    /// 插件面板确认：输入待确认或无动作时发起确认查询，否则执行选中/默认动作。
     fn confirm_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = self.panel.as_ref() else {
             return;
         };
+        self.panel_debounce_task = None;
+        if self.panel_query_dirty {
+            self.panel_query_dirty = false;
+            self.confirm_in_flight = true;
+            self.submit_query(self.query.clone(), true, window, cx);
+            return;
+        }
         let action = panel
             .actions
             .get(
@@ -787,28 +862,7 @@ impl SearchView {
             .or_else(|| panel.actions.iter().find(|action| action.is_default))
             .map(|action| action.id.clone());
         if let Some(action_id) = action {
-            let payload = ConfirmRequest::Candidate {
-                candidate_id: 0,
-                action_id,
-                query_text: self.query.clone(),
-                user_args: Vec::new(),
-                generation: self.generation,
-                candidate_generation: self.candidate_generation,
-            };
-            self.reset_local(window, cx);
-            self.host.hide_main_window();
-            self.confirm_in_flight = true;
-            let state = self.state.clone();
-            let task = cx.spawn_in(window, async move |this, cx| {
-                let outcome = run_on_backend(confirm_backend(state, payload))
-                    .await
-                    .unwrap_or_else(Err);
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.confirm_in_flight = false;
-                    this.apply_confirm_result(outcome, window, cx);
-                });
-            });
-            self.confirm_task = Some(task);
+            self.confirm_panel_action(action_id, window, cx);
         } else {
             self.confirm_in_flight = true;
             self.submit_query(self.query.clone(), true, window, cx);
@@ -850,6 +904,11 @@ impl SearchView {
                 }
                 _ => {}
             }
+            return;
+        }
+
+        if matches!(self.mode, Mode::PluginPanel | Mode::PluginImmersive) {
+            self.handle_plugin_key(event, window, cx);
             return;
         }
 
@@ -921,18 +980,166 @@ impl SearchView {
         }
     }
 
+    /// 插件面板按键分派：按 `PanelInteraction.bindings` 声明即接管，未声明按键放行给子视图（含 `gpui-shell`）。
+    /// 参数：event - 键盘事件；window/cx - GPUI 上下文。
+    /// 返回：无；仅命中已声明绑定或兜底条件时调用 `stop_propagation`。
+    fn handle_plugin_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = event.keystroke.key.to_lowercase();
+        let mods = event.keystroke.modifiers;
+
+        if let Some(action) = self
+            .panel_interaction
+            .as_ref()
+            .and_then(|interaction| find_panel_key_action(interaction, &event.keystroke).cloned())
+        {
+            self.execute_panel_key_action(action, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        // 第三方脚本加载失败时允许 Escape 兜底退出，避免沉浸式错误页无法离开。
+        if self.plugin_view_error.is_some() && key == "escape" {
+            self.exit_plugin_panel(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        // 内置非脚本面板：多动作栏允许 Tab 切换；尚无交互策略到达时的短暂窗口期兜底 Escape/Enter。
+        if self.plugin_view.is_none() {
+            if key == "tab" && self.panel.as_ref().is_some_and(|p| p.actions.len() > 1) {
+                self.cycle_action(if mods.shift { -1 } else { 1 }, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if self.panel_interaction.is_none() {
+                if key == "escape" {
+                    self.exit_plugin_panel(window, cx);
+                    cx.stop_propagation();
+                } else if key == "enter" && !mods.alt && !mods.shift {
+                    self.confirm_panel(window, cx);
+                    cx.stop_propagation();
+                }
+            }
+        }
+    }
+
+    /// 执行命中的插件面板声明式按键动作。
+    /// 参数：action - 命中的按键语义；window/cx - GPUI 上下文。
+    /// 返回：无。
+    fn execute_panel_key_action(
+        &mut self,
+        action: PanelKeyAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            PanelKeyAction::Confirm => self.confirm_panel(window, cx),
+            PanelKeyAction::ExecuteAction { action_id } => {
+                let resolved = action_id.or_else(|| {
+                    self.panel.as_ref().and_then(|panel| {
+                        panel
+                            .actions
+                            .get(
+                                self.selected_action
+                                    .min(panel.actions.len().saturating_sub(1)),
+                            )
+                            .or_else(|| panel.actions.iter().find(|item| item.is_default))
+                            .map(|item| item.id.clone())
+                    })
+                });
+                if let Some(id) = resolved {
+                    self.confirm_panel_action(id, window, cx);
+                }
+            }
+            PanelKeyAction::GoBack => self.exit_plugin_panel(window, cx),
+            PanelKeyAction::GotoPanel { panel_id } => {
+                self.send_plugin_custom_action(
+                    "goto_panel".to_string(),
+                    serde_json::json!({ "panelId": panel_id }),
+                    window,
+                    cx,
+                );
+            }
+            PanelKeyAction::Custom { action, args } => {
+                self.send_plugin_custom_action(action, args, window, cx);
+            }
+        }
+    }
+
+    /// 发送插件自定义面板动作（`ConfirmRequest::PluginAction`），不自动隐藏搜索窗口。
+    /// 参数：action - 插件动作 id；args - 自定义参数 JSON；window/cx - GPUI 上下文。
+    /// 返回：无。
+    fn send_plugin_custom_action(
+        &mut self,
+        action: String,
+        args: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(plugin_id) = self
+            .panel
+            .as_ref()
+            .and_then(|panel| panel.plugin_id.clone())
+        else {
+            return;
+        };
+        if self.confirm_in_flight {
+            return;
+        }
+        let payload = ConfirmRequest::PluginAction {
+            plugin_id,
+            action,
+            args,
+            generation: self.generation,
+        };
+        self.confirm_in_flight = true;
+        let state = self.state.clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let outcome = run_on_backend(confirm_backend(state, payload))
+                .await
+                .unwrap_or_else(Err);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.confirm_in_flight = false;
+                this.apply_confirm_result(outcome, window, cx);
+            });
+        });
+        self.confirm_task = Some(task);
+    }
+
+    /// 退出插件面板并复位前后端插件会话。
+    /// 参数：window/cx - GPUI 上下文。
+    /// 返回：无。
+    fn exit_plugin_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = Mode::Search;
+        self.panel = None;
+        self.panel_interaction = None;
+        self.panel_input_match = None;
+        self.panel_query_dirty = false;
+        self.panel_debounce_task = None;
+        self.plugin_view = None;
+        self.plugin_view_error = None;
+        if let Some(plugin_ui) = &self.plugin_ui {
+            plugin_ui.bridge().set_session(None, None);
+        }
+        self.state.get_session_dispatcher().reset_session(true);
+        self.query.clear();
+        self.set_input_text("", window, cx);
+        self.submit_query(String::new(), false, window, cx);
+        self.focus_input(window, cx);
+    }
+
     /// Escape 语义：面板/参数退出，搜索有输入则清空，否则隐藏窗口。
     fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
             Mode::InlineParam => self.exit_inline(window, cx),
             Mode::ParamPanel => self.exit_param(window, cx),
             Mode::PluginPanel | Mode::PluginImmersive => {
-                self.mode = Mode::Search;
-                self.panel = None;
-                self.query.clear();
-                self.set_input_text("", window, cx);
-                self.submit_query(String::new(), false, window, cx);
-                self.focus_input(window, cx);
+                self.exit_plugin_panel(window, cx);
             }
             Mode::Search => {
                 if self.esc_hide_priority || self.query.is_empty() {
@@ -1111,35 +1318,7 @@ impl SearchView {
 
     /// 按键说明符匹配（Ctrl/Shift/Alt/Meta + 主键）。
     fn matches_spec(&self, spec: &str, event: &KeyDownEvent) -> bool {
-        let mut parts: Vec<&str> = spec.split('+').collect();
-        let Some(main) = parts.pop() else {
-            return false;
-        };
-        let mut ctrl = false;
-        let mut shift = false;
-        let mut alt = false;
-        let mut meta = false;
-        for modifier in parts {
-            match modifier.to_lowercase().as_str() {
-                "ctrl" | "control" => ctrl = true,
-                "shift" => shift = true,
-                "alt" => alt = true,
-                "meta" | "super" | "cmd" | "win" => meta = true,
-                _ => return false,
-            }
-        }
-        let mods = event.keystroke.modifiers;
-        if mods.control != ctrl || mods.shift != shift || mods.alt != alt || mods.platform != meta {
-            return false;
-        }
-        let key = normalize_key(main);
-        normalize_key(&event.keystroke.key) == key
-            || event
-                .keystroke
-                .key_char
-                .as_deref()
-                .map(normalize_key)
-                .is_some_and(|typed| typed == key)
+        key_matches_spec(spec, &event.keystroke)
     }
 
     /// 设置主输入框文本。
@@ -1300,6 +1479,10 @@ impl SearchView {
         self.inline = None;
         self.params = None;
         self.panel = None;
+        self.panel_interaction = None;
+        self.panel_input_match = None;
+        self.panel_query_dirty = false;
+        self.panel_debounce_task = None;
         self.plugin_view = None;
         self.plugin_view_error = None;
         if let Some(plugin_ui) = &self.plugin_ui {
@@ -1443,6 +1626,11 @@ impl SearchView {
                     return;
                 }
                 if kind == Some("plugin") {
+                    self.panel_interaction = event
+                        .get("interaction")
+                        .cloned()
+                        .and_then(|value| serde_json::from_value::<PanelInteraction>(value).ok());
+                    self.panel_input_match = PanelInputMatch::from_json(event.get("inputMatch"));
                     if let Some(content) =
                         event.get("panelContent").filter(|value| !value.is_null())
                     {
@@ -1455,6 +1643,7 @@ impl SearchView {
                             .get("data")
                             .cloned()
                             .unwrap_or(serde_json::Value::Null);
+                        let icon = PanelState::decode_panel_icon(&data);
                         let mut actions = actions_from_json(content.get("actions"));
                         for action in &mut actions {
                             action.label = tr(&self.state, &action.label);
@@ -1473,7 +1662,10 @@ impl SearchView {
                             data,
                             actions,
                             plugin_id,
+                            icon,
                         });
+                        self.panel_query_dirty = false;
+                        self.panel_debounce_task = None;
                         self.results.clear();
                         self.query.clear();
                         self.set_input_text("", window, cx);
@@ -1491,16 +1683,38 @@ impl SearchView {
                 version,
             } => {
                 tracing::debug!("插件已安装: {plugin_id} {name} {version}");
-            }
-            HostEvent::PluginUninstalled { plugin_id } => {
-                tracing::debug!("插件已卸载: {plugin_id}");
-                if self
+                let matches_current = self
                     .plugin_view
                     .as_ref()
                     .is_some_and(|view| view.plugin_id == plugin_id)
-                {
+                    || self
+                        .panel
+                        .as_ref()
+                        .and_then(|panel| panel.plugin_id.as_deref())
+                        == Some(plugin_id.as_str());
+                if matches_current {
+                    self.plugin_view = None;
+                    self.plugin_view_error = None;
+                    self.sync_plugin_view(window, cx);
+                }
+            }
+            HostEvent::PluginUninstalled { plugin_id } => {
+                tracing::debug!("插件已卸载: {plugin_id}");
+                let matches_current = self
+                    .plugin_view
+                    .as_ref()
+                    .is_some_and(|view| view.plugin_id == plugin_id)
+                    || self
+                        .panel
+                        .as_ref()
+                        .and_then(|panel| panel.plugin_id.as_deref())
+                        == Some(plugin_id.as_str());
+                if matches_current {
                     self.plugin_view = None;
                     self.plugin_view_error = Some(tr(&self.state, "search.pluginUninstalled"));
+                    if let Some(plugin_ui) = &self.plugin_ui {
+                        plugin_ui.bridge().set_session(None, None);
+                    }
                     cx.notify();
                 }
             }
@@ -1722,6 +1936,7 @@ async fn query_backend(
                 .unwrap_or(PluginKind::Builtin);
             let panel_type =
                 SessionDispatcher::normalize_panel_type(&routed.plugin_id, kind, &panel_type);
+            let icon = PanelState::decode_panel_icon(&data);
             Ok(QueryOutcome {
                 generation,
                 candidate_generation,
@@ -1744,6 +1959,7 @@ async fn query_backend(
                         })
                         .collect(),
                     plugin_id: routed.plugin_id,
+                    icon,
                 }),
                 pending_icons: Vec::new(),
             })
@@ -1847,6 +2063,54 @@ fn search_placeholder(state: &AppState, config: &ConfigManager) -> String {
         .unwrap_or_else(|| tr(state, "search.placeholder"))
 }
 
+/// 按插件交互契约查找首个匹配当前按键的声明式动作。
+/// 参数：interaction - 当前插件面板交互策略；keystroke - GPUI 按键事件。
+/// 返回：命中的按键动作；未声明时返回 None（由调用方放行给子视图）。
+pub(super) fn find_panel_key_action<'a>(
+    interaction: &'a PanelInteraction,
+    keystroke: &Keystroke,
+) -> Option<&'a PanelKeyAction> {
+    interaction
+        .bindings
+        .iter()
+        .find(|binding| key_matches_spec(&binding.key, keystroke))
+        .map(|binding| &binding.action)
+}
+
+/// 按键说明符匹配（Ctrl/Shift/Alt/Meta + 主键）。
+/// 参数：spec - 按键规格（如 `"Enter"`、`"Ctrl+Enter"`、`"Escape"`）；keystroke - GPUI 按键。
+/// 返回：修饰键与主键完全匹配时返回 true。
+pub(super) fn key_matches_spec(spec: &str, keystroke: &Keystroke) -> bool {
+    let mut parts: Vec<&str> = spec.split('+').collect();
+    let Some(main) = parts.pop() else {
+        return false;
+    };
+    let mut ctrl = false;
+    let mut shift = false;
+    let mut alt = false;
+    let mut meta = false;
+    for modifier in parts {
+        match modifier.to_lowercase().as_str() {
+            "ctrl" | "control" => ctrl = true,
+            "shift" => shift = true,
+            "alt" => alt = true,
+            "meta" | "super" | "cmd" | "win" => meta = true,
+            _ => return false,
+        }
+    }
+    let mods = keystroke.modifiers;
+    if mods.control != ctrl || mods.shift != shift || mods.alt != alt || mods.platform != meta {
+        return false;
+    }
+    let key = normalize_key(main);
+    normalize_key(&keystroke.key) == key
+        || keystroke
+            .key_char
+            .as_deref()
+            .map(normalize_key)
+            .is_some_and(|typed| typed == key)
+}
+
 /// 归一化按键名，兼容配置里的 ArrowUp/Space/Esc 写法。
 fn normalize_key(key: &str) -> String {
     match key.to_lowercase().as_str() {
@@ -1914,5 +2178,74 @@ mod tests {
         let h = compute_window_height(Mode::Search, &metrics, 0, false, false, false, 0);
         let expected = 2.0 + metrics.search_bar_height + 1.0 + 72.0 + 1.0 + metrics.footer_height;
         assert_eq!(h, expected);
+    }
+
+    #[test]
+    fn panel_key_action_matches_bindings_and_propagates_undeclared_keys() {
+        let interaction: PanelInteraction = serde_json::from_value(serde_json::json!({
+            "queryTrigger": "onEnter",
+            "queryDebounceMs": 350,
+            "bindings": [
+                { "key": "Enter", "action": { "kind": "confirm" } },
+                { "key": "Shift+Enter", "action": { "kind": "executeAction", "actionId": "open" } },
+                { "key": "Ctrl+Enter", "action": { "kind": "custom", "action": "copy_all", "args": { "format": "text" } } },
+                { "key": "Escape", "action": { "kind": "goBack" } },
+                { "key": "Alt+P", "action": { "kind": "gotoPanel", "panelId": "detail" } }
+            ]
+        }))
+        .expect("deserialize PanelInteraction");
+        assert_eq!(interaction.query_trigger, PanelQueryTrigger::OnEnter);
+        assert_eq!(interaction.query_debounce_ms, 350);
+
+        let enter = Keystroke::parse("enter").expect("enter keystroke");
+        assert_eq!(
+            find_panel_key_action(&interaction, &enter),
+            Some(&PanelKeyAction::Confirm)
+        );
+
+        let shift_enter = Keystroke::parse("shift-enter").expect("shift-enter keystroke");
+        assert_eq!(
+            find_panel_key_action(&interaction, &shift_enter),
+            Some(&PanelKeyAction::ExecuteAction {
+                action_id: Some("open".to_string())
+            })
+        );
+
+        let ctrl_enter = Keystroke::parse("ctrl-enter").expect("ctrl-enter keystroke");
+        assert_eq!(
+            find_panel_key_action(&interaction, &ctrl_enter),
+            Some(&PanelKeyAction::Custom {
+                action: "copy_all".to_string(),
+                args: serde_json::json!({ "format": "text" }),
+            })
+        );
+
+        let escape = Keystroke::parse("escape").expect("escape keystroke");
+        assert_eq!(
+            find_panel_key_action(&interaction, &escape),
+            Some(&PanelKeyAction::GoBack)
+        );
+
+        let alt_p = Keystroke::parse("alt-p").expect("alt-p keystroke");
+        assert_eq!(
+            find_panel_key_action(&interaction, &alt_p),
+            Some(&PanelKeyAction::GotoPanel {
+                panel_id: "detail".to_string()
+            })
+        );
+
+        // 未声明的按键返回 None，确保透传给 gpui-shell 脚本视图
+        let tab = Keystroke::parse("tab").expect("tab keystroke");
+        assert_eq!(find_panel_key_action(&interaction, &tab), None);
+        let arrow_down = Keystroke::parse("down").expect("down keystroke");
+        assert_eq!(find_panel_key_action(&interaction, &arrow_down), None);
+
+        // 脚本完全接管按键时（空 bindings），Enter/Escape 也不被宿主截获
+        let empty = PanelInteraction {
+            bindings: Vec::new(),
+            ..PanelInteraction::default()
+        };
+        assert_eq!(find_panel_key_action(&empty, &enter), None);
+        assert_eq!(find_panel_key_action(&empty, &escape), None);
     }
 }

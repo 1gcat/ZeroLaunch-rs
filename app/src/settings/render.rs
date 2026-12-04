@@ -151,9 +151,8 @@ impl SettingsView {
             true,
             cx,
         ));
-        for category in [Category::Plugins, Category::Market] {
-            list = list.child(self.render_category_item(category, cx));
-        }
+        // 扩展分组：当前展示插件管理，插件市场等扩展页直接挂载回此分组。
+        list = list.child(self.render_category_item(Category::Plugins, cx));
 
         list =
             list.child(self.render_sidebar_group_label("settings.sidebar.groupSystem", true, cx));
@@ -270,7 +269,6 @@ impl SettingsView {
             Page::Component => format!("component-{}", self.selected_component().unwrap_or("none")),
             Page::Plugins => "plugins".to_string(),
             Page::PluginSettings => "plugin-settings".to_string(),
-            Page::Market => "market".to_string(),
             Page::About => "about".to_string(),
             Page::Assistant => "assistant".to_string(),
             Page::Debug => "debug".to_string(),
@@ -280,7 +278,6 @@ impl SettingsView {
             Page::Component => self.render_component_page(window, cx),
             Page::Plugins => self.render_plugins(cx),
             Page::PluginSettings => self.render_plugin_settings(cx),
-            Page::Market => self.render_market(cx),
             Page::About => self.render_about(cx),
             Page::Assistant => self.render_assistant(cx),
             Page::Debug => self.render_debug(cx),
@@ -378,12 +375,23 @@ impl SettingsView {
                 .into_any_element();
         };
 
-        let tabs = self.category_components(self.category());
+        let in_plugin_scope = with_chrome && self.category() == Category::Plugins;
+        let plugin_scope = in_plugin_scope
+            .then(|| self.plugin_component_scope().cloned())
+            .flatten();
+        let tabs = if let Some(scope) = &plugin_scope {
+            self.components_by_ids(&scope.component_ids)
+        } else if in_plugin_scope {
+            vec![component.clone()]
+        } else {
+            self.category_components(self.category())
+        };
         let immediate = schema::is_immediate(&schema.contribution);
         let title = self.tr(&component.component_name);
         let description = self.tr(&component.component_description);
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
+        let mono = cx.theme().mono_font_family.clone();
         let reset_armed = self.reset_armed();
         let reset_label = if reset_armed {
             self.tr("settings.resetConfirmPositive")
@@ -431,6 +439,44 @@ impl SettingsView {
                 },
             );
 
+        let scope_name = plugin_scope
+            .as_ref()
+            .map(|scope| scope.name.clone())
+            .unwrap_or_else(|| title.clone());
+        let scope_id = plugin_scope
+            .as_ref()
+            .map(|scope| scope.plugin_id.clone())
+            .unwrap_or_else(|| component.component_id.clone());
+
+        let plugin_back_bar = (in_plugin_scope && tabs.len() > 1).then(|| {
+            h_flex()
+                .w_full()
+                .pb_3()
+                .gap_3()
+                .items_center()
+                .border_b_1()
+                .border_color(border)
+                .child(
+                    Button::new("plugin-component-settings-back")
+                        .icon(IconName::ArrowLeft)
+                        .label(self.tr("settings.cancel"))
+                        .outline()
+                        .small()
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.close_plugin_component_settings(cx)),
+                        ),
+                )
+                .child(div().text_lg().font_semibold().child(scope_name.clone()))
+                .child(
+                    div()
+                        .font_family(mono.clone())
+                        .text_xs()
+                        .text_color(muted)
+                        .child(scope_id.clone()),
+                )
+                .into_any_element()
+        });
+
         let header = if with_chrome && tabs.len() > 1 {
             let tab_ids: Vec<String> = tabs.iter().map(|tab| tab.component_id.clone()).collect();
             let selected_ix = self
@@ -448,9 +494,42 @@ impl SettingsView {
                 )
                 .on_click(cx.listener(move |this, ix: &usize, window, cx| {
                     if let Some(id) = tab_ids.get(*ix) {
-                        this.select_component(id, None, window, cx);
+                        if in_plugin_scope {
+                            this.select_plugin_scope_component(id, window, cx);
+                        } else {
+                            this.select_component(id, None, window, cx);
+                        }
                     }
                 }))
+                .into_any_element()
+        } else if in_plugin_scope {
+            h_flex()
+                .w_full()
+                .pb_3()
+                .border_b_1()
+                .border_color(border)
+                .items_center()
+                .gap_3()
+                .child(
+                    Button::new("plugin-component-settings-back")
+                        .icon(IconName::ArrowLeft)
+                        .label(self.tr("settings.cancel"))
+                        .outline()
+                        .small()
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.close_plugin_component_settings(cx)),
+                        ),
+                )
+                .child(div().text_lg().font_semibold().child(scope_name))
+                .child(
+                    div()
+                        .font_family(mono)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(scope_id),
+                )
+                .child(div().flex_1())
+                .child(utilities)
                 .into_any_element()
         } else {
             h_flex()
@@ -475,6 +554,7 @@ impl SettingsView {
             .pt_5()
             .pb_6()
             .gap_3()
+            .when_some(plugin_back_bar, |this, bar| this.child(bar))
             .child(header)
             .when(!description.is_empty(), |this| {
                 this.child(div().text_sm().text_color(muted).child(description))
@@ -2115,7 +2195,6 @@ fn category_icon(category: Category) -> IconName {
         Category::Models => IconName::Cpu,
         Category::Pipeline => IconName::Search,
         Category::Plugins => IconName::LayoutDashboard,
-        Category::Market => IconName::Globe,
         Category::About => IconName::Info,
         Category::Assistant => IconName::Bot,
         Category::Debug => IconName::Inspector,

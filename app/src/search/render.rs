@@ -620,7 +620,7 @@ impl SearchView {
             .into_any_element()
     }
 
-    /// 插件面板容器：内置 calculator/translator 做克制排版，第三方宿主视图纯净挂载。
+    /// 插件面板容器：内置 calculator/translator/smart-target 做克制排版，第三方宿主视图纯净挂载。
     fn render_panel(
         &self,
         panel: &super::model::PanelState,
@@ -833,6 +833,97 @@ impl SearchView {
                             .child(message.to_string()),
                     )
                 })
+                .into_any_element();
+        }
+        if panel.panel_type == "smart-target" {
+            let kind = panel
+                .data
+                .get("kind")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let raw_title = panel
+                .data
+                .get("title")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let title = if raw_title.is_empty() {
+                tr(
+                    &self.state,
+                    if kind == "url" {
+                        "plugin.smart-target.openUrl"
+                    } else {
+                        "plugin.smart-target.openPath"
+                    },
+                )
+            } else {
+                tr(&self.state, raw_title)
+            };
+            let target = panel
+                .data
+                .get("subtitle")
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.is_empty())
+                .or_else(|| panel.data.get("target").and_then(|value| value.as_str()))
+                .unwrap_or_default()
+                .to_string();
+            let leading_icon = panel
+                .icon
+                .clone()
+                .map(|image| {
+                    img(ImageSource::Image(image))
+                        .size(px(24.0))
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element()
+                })
+                .unwrap_or_else(|| {
+                    let fallback = if kind == "url" {
+                        IconName::Globe
+                    } else {
+                        IconName::Folder
+                    };
+                    Icon::new(fallback)
+                        .size(px(18.0))
+                        .text_color(palette.text_primary)
+                        .into_any_element()
+                });
+            return h_flex()
+                .gap(px(12.0))
+                .items_center()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .size(px(40.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.0))
+                        .bg(palette.bg_secondary)
+                        .border_1()
+                        .border_color(palette.border)
+                        .child(leading_icon),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(4.0))
+                        .child(
+                            div()
+                                .text_size(px(15.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.text_primary)
+                                .child(title),
+                        )
+                        .when(!target.is_empty(), |this| {
+                            this.child(
+                                div()
+                                    .font_family("Consolas")
+                                    .text_size(px(12.5))
+                                    .text_color(palette.text_secondary)
+                                    .child(target),
+                            )
+                        }),
+                )
                 .into_any_element();
         }
         let text =

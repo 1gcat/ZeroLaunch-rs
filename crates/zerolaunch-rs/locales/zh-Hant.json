@@ -115,7 +115,6 @@
       "models": "模型管理",
       "pipeline": "搜尋管道",
       "plugins": "插件管理",
-      "pluginMarket": "插件市集",
       "debug": "除錯工具",
       "about": "關於",
       "assistant": "問 AI",
@@ -154,14 +153,7 @@
       "exportLogsHint": "打包目前日誌，方便隨問題回報提交",
       "exportLogsFilter": "Zip 壓縮檔",
       "exportLogsSuccess": "日誌已匯出至 {path}",
-      "exportLogsFailed": "匯出日誌失敗：{message}",
-      "updateTitle": "版本更新",
-      "checkUpdate": "檢查更新",
-      "checking": "正在檢查…",
-      "upToDate": "已是最新版本 v{version}",
-      "updateAvailable": "發現新版本 v{version}",
-      "viewRelease": "查看發佈頁",
-      "checkFailed": "檢查更新失敗，請稍後重試"
+      "exportLogsFailed": "匯出日誌失敗：{message}"
     },
     "save": "應用",
     "searchPlaceholder": "搜尋設定項",
@@ -268,7 +260,7 @@
       "title": "插件管理",
       "intro": "插件介紹",
       "introWhatTitle": "插件是什麼",
-      "introWhatBody": "ZeroLaunch 支援透過插件擴充功能，插件隨宿主一同執行。插件來源分兩類：內建插件隨應用程式提供（如計算機、翻譯）；第三方插件由社群獨立開發，可經「插件市集」安裝，或在本頁直接拖入 .zip 插件包。依介面形態，插件分為「行內插件」與「獨立插件」兩種。",
+      "introWhatBody": "ZeroLaunch 支援透過插件擴充功能，插件隨宿主一同執行。插件來源分兩類：內建插件隨應用程式提供（如計算機、翻譯）；第三方插件由社群獨立開發，可在本頁直接拖入 .zip 插件包或從本地目錄安裝。依介面形態，插件分為「行內插件」與「獨立插件」兩種。",
       "introFormTitle": "插件的兩種形態",
       "inlineName": "行內插件",
       "panelName": "獨立插件",
@@ -393,32 +385,6 @@
         "scoreBooster": "加權與排序",
         "actionExecutor": "按 Enter 執行動作"
       }
-    },
-    "pluginMarket": {
-      "title": "插件市集",
-      "subtitle": "探索並安裝 GitHub 上帶有 zerolaunch-plugin 標籤的插件",
-      "loadFailed": "載入外掛市集失敗：{reason}",
-      "refresh": "重新整理",
-      "lastUpdated": "最後更新：{time}",
-      "refreshFailedUsingCache": "重新整理失敗，顯示快取資料：{reason}",
-      "empty": "暫無可用插件",
-      "install": "安裝",
-      "viewOnGithub": "在 GitHub 上檢視",
-      "installSuccess": "插件安裝成功",
-      "installFailed": "安裝失敗",
-      "previewFailed": "取得插件資訊失敗",
-      "metaLoading": "讀取發佈資訊…",
-      "metadataInvalid": "發佈中介資料無法使用",
-      "noRelease": "該倉庫暫無發佈版本，無法自動安裝",
-      "noMetadata": "該版本未提供市場中繼資料，安裝後可在插件管理中查看",
-      "installConfirmPositive": "安裝",
-      "installRiskTitle": "安全提示",
-      "installRiskContent": "第三方插件以與本應用同等的權限執行，請僅安裝來自可信來源的插件。",
-      "overwriteConfirmContent": "插件 {name} 已安裝，是否覆蓋為新版本？",
-      "overwriteConfirmPositive": "覆蓋安裝",
-      "update": "更新",
-      "installed": "已安裝",
-      "installedVersion": "本地 v{version}"
     }
   },
   "error": {
@@ -503,17 +469,7 @@
     "refreshDatabase": "重新整理資料庫",
     "reregisterHotkeys": "重新註冊快速鍵",
     "gameMode": "遊戲模式",
-    "checkUpdate": "檢查更新",
-    "updateAvailable": "發現新版本 v{version}",
-    "checking": "正在檢查…",
-    "upToDate": "檢查更新（已是最新 v{version}）",
-    "checkFailed": "檢查更新（失敗）",
     "exitProgram": "結束程式"
-  },
-  "update": {
-    "toastTitle": "ZeroLaunch-rs",
-    "upToDate": "已是最新版本 v{version}",
-    "checkFailed": "檢查更新失敗，請稍後重試"
   },
   "components": {
     "appearance-config": {

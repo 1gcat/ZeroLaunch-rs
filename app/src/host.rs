@@ -8,7 +8,7 @@ use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use zerolaunch_plugin_api::services::window::MonitorInfo;
 use zerolaunch_plugin_api::CandidateId;
-use zerolaunch_rs_lib::core::host::{Host, UpdateMenuState};
+use zerolaunch_rs_lib::core::host::Host;
 use zerolaunch_rs_lib::core::i18n::I18nManager;
 
 use crate::platform;
@@ -102,8 +102,6 @@ pub struct GpuiHost {
     game_mode: AtomicBool,
     /// 后端翻译服务；用于托盘菜单文案。
     i18n: Mutex<Option<Arc<I18nManager>>>,
-    /// 最近一次更新检查的托盘展示状态。
-    update_state: Mutex<UpdateMenuState>,
 }
 
 impl GpuiHost {
@@ -128,7 +126,6 @@ impl GpuiHost {
             tray_icon: Mutex::new(String::new()),
             game_mode: AtomicBool::new(false),
             i18n: Mutex::new(None),
-            update_state: Mutex::new(UpdateMenuState::Idle),
         }
     }
 
@@ -157,7 +154,7 @@ impl GpuiHost {
 
     /// 绑定设置窗口句柄。
     /// 参数：hwnd - 设置窗口顶层句柄。
-    /// 返回：无；若标题已由内核设置则投递到主线程应用。
+    /// 返回：无；若标题或应用图标已由宿主初始化则投递到主线程应用。
     pub fn attach_settings(&self, hwnd: isize) {
         self.settings_hwnd.store(hwnd, Ordering::Release);
         let title = self
@@ -165,10 +162,18 @@ impl GpuiHost {
             .lock()
             .expect("settings title lock poisoned")
             .clone();
+        let icon_path = self
+            .tray_icon
+            .lock()
+            .expect("host tray icon lock poisoned")
+            .clone();
         let dark = self.dark_mode.load(Ordering::Acquire);
         self.run_on_foreground(move || {
             platform::set_window_dark_mode(hwnd, dark);
             platform::center_window_on_active_monitor(hwnd);
+            if !icon_path.is_empty() {
+                platform::set_window_icon(hwnd, &icon_path);
+            }
             if let Some(title) = title {
                 platform::set_window_title(hwnd, &title);
             }
@@ -266,20 +271,14 @@ impl GpuiHost {
         }
     }
 
-    /// 当前语言与更新状态对应的托盘文案。
+    /// 当前语言对应的托盘文案。
     /// 返回：完整菜单文案；翻译服务尚未安装时回退为 i18n key。
     fn tray_labels(&self) -> TrayLabels {
-        let update = self
-            .update_state
-            .lock()
-            .expect("host update state lock poisoned")
-            .clone();
         TrayLabels {
             show_settings: self.tray_text("tray.showSettings"),
             refresh: self.tray_text("tray.refreshDatabase"),
             reregister: self.tray_text("tray.reregisterHotkeys"),
             game_mode: self.tray_text("tray.gameMode"),
-            update: self.tray_update_text(&update),
             exit: self.tray_text("tray.exitProgram"),
         }
     }
@@ -295,23 +294,6 @@ impl GpuiHost {
                 i18n.t(&language, key)
             }
             None => key.to_string(),
-        }
-    }
-
-    /// 按最近一次检查结果生成检查更新菜单文案。
-    /// 参数：state - 检查状态。
-    /// 返回：菜单文本；发现新版本时带版本号。
-    fn tray_update_text(&self, state: &UpdateMenuState) -> String {
-        match state {
-            UpdateMenuState::Idle => self.tray_text("tray.checkUpdate"),
-            UpdateMenuState::Checking => self.tray_text("tray.checking"),
-            UpdateMenuState::UpToDate(version) => self
-                .tray_text("tray.upToDate")
-                .replace("{version}", version),
-            UpdateMenuState::Available(version) => self
-                .tray_text("tray.updateAvailable")
-                .replace("{version}", version),
-            UpdateMenuState::Failed => self.tray_text("tray.checkFailed"),
         }
     }
 
@@ -481,14 +463,6 @@ impl Host for GpuiHost {
         if let Some(tray) = self.tray.lock().expect("host tray lock poisoned").as_ref() {
             tray.set_game(checked);
         }
-    }
-
-    fn tray_set_update_state(&self, state: UpdateMenuState) {
-        *self
-            .update_state
-            .lock()
-            .expect("host update state lock poisoned") = state;
-        self.refresh_tray_labels();
     }
 }
 

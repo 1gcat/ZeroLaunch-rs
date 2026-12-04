@@ -7,24 +7,6 @@ use std::sync::Arc;
 use zerolaunch_plugin_api::services::window::MonitorInfo;
 use zerolaunch_plugin_api::CandidateId;
 
-/// 「检查更新」菜单项的展示状态。
-///
-/// 菜单项既是操作入口也是结果回显：已是最新/失败时保留「检查更新」字样，
-/// 点击仍然重新检查。自动检查只在发现新版本时改文案，避免启动即显示「已是最新」。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UpdateMenuState {
-    /// 尚未检查（显示「检查更新」）
-    Idle,
-    /// 用户主动发起的检查进行中
-    Checking,
-    /// 已是最新版本（携带当前版本号）
-    UpToDate(String),
-    /// 发现新版本（携带最新版本号）
-    Available(String),
-    /// 上次检查失败
-    Failed,
-}
-
 /// 宿主能力端口：窗口、通知、托盘与前端事件出口。
 pub trait Host: Send + Sync {
     /// 隐藏主窗口（含旧前端需要的失焦通知）。
@@ -71,8 +53,6 @@ pub trait Host: Send + Sync {
     fn tray_update_language(&self);
     /// 同步游戏模式菜单勾选状态。
     fn tray_set_game_mode(&self, checked: bool);
-    /// 更新「检查更新」菜单状态。
-    fn tray_set_update_state(&self, state: UpdateMenuState);
 }
 
 /// 无窗口宿主：CLI、集成测试与内核初始化阶段使用。
@@ -125,7 +105,6 @@ impl Host for NoopHost {
     fn tray_set_visible(&self, _visible: bool) {}
     fn tray_update_language(&self) {}
     fn tray_set_game_mode(&self, _checked: bool) {}
-    fn tray_set_update_state(&self, _state: UpdateMenuState) {}
 }
 
 /// 当前宿主实现（默认无窗口）。

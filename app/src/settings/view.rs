@@ -1,7 +1,7 @@
-//! 设置窗口：分类导航、组件设置、插件管理、市场、关于与检查器。
+//! 设置窗口：分类导航、组件设置、插件管理、关于、AI 助手与检查器。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,10 +30,8 @@ use zerolaunch_rs_lib::core::config::models::{ComponentInfo, ComponentSchema};
 use zerolaunch_rs_lib::core::host::Host as _;
 use zerolaunch_rs_lib::logging::export_log_archive;
 use zerolaunch_rs_lib::plugin_framework::inspector::InspectorState;
-use zerolaunch_rs_lib::plugin_market::{GitHubMarketClient, MarketRepo};
 use zerolaunch_rs_lib::runtime;
 use zerolaunch_rs_lib::state::app_state::AppState;
-use zerolaunch_rs_lib::updater::{self, UpdateStatus};
 
 use crate::host::{GpuiHost, HostEvent};
 use crate::search::decode_icon;
@@ -48,8 +46,6 @@ pub(super) enum Page {
     Component,
     /// 插件管理。
     Plugins,
-    /// 插件市场。
-    Market,
     /// 关于。
     About,
     /// AI 助手。
@@ -72,25 +68,15 @@ pub(super) struct PluginSettingsState {
     pub(super) error: Option<String>,
 }
 
-/// 市场安装预检结果。
-#[derive(Clone)]
-pub(super) struct MarketInstallPreview {
-    /// 仓库。
-    pub(super) repo: MarketRepo,
-    /// 已缓存到本地的安装包。
-    pub(super) package: PathBuf,
-    /// 缓存文件名。
-    pub(super) asset_name: String,
-    /// 插件 id。
+/// 从插件管理页打开原生 schema 设置页时的归属范围（内置插件或无脚本第三方插件）。
+#[derive(Debug, Clone)]
+pub(super) struct PluginComponentScope {
+    /// 所属插件 id。
     pub(super) plugin_id: String,
     /// 插件显示名。
     pub(super) name: String,
-    /// 新版本。
-    pub(super) version: String,
-    /// 已安装版本。
-    pub(super) installed_version: Option<String>,
-    /// 是否覆盖安装。
-    pub(super) overwrite: bool,
+    /// 该插件展示在页签中的组件 id 列表。
+    pub(super) component_ids: Vec<String>,
 }
 
 /// 侧栏分类。
@@ -106,8 +92,6 @@ pub(super) enum Category {
     Pipeline,
     /// 插件管理页。
     Plugins,
-    /// 插件市场页。
-    Market,
     /// 关于页。
     About,
     /// AI 助手页。
@@ -256,20 +240,12 @@ pub struct SettingsView {
     plugin_logs: Option<(String, String)>,
     /// 待确认卸载的插件。
     pending_uninstall: Option<String>,
-    /// 市场仓库。
-    market_repos: Vec<MarketRepo>,
-    /// 市场加载中。
-    market_loading: bool,
-    /// 市场错误。
-    market_error: Option<String>,
-    /// 市场安装预检中。
-    market_preview_loading: bool,
-    /// 市场安装预检结果。
-    market_preview: Option<MarketInstallPreview>,
     /// 检查器快照。
     inspector: Option<InspectorState>,
     /// 第三方插件脚本设置页。
     plugin_settings: Option<PluginSettingsState>,
+    /// 从插件管理页进入原生 schema 设置时的所属插件上下文。
+    plugin_component_scope: Option<PluginComponentScope>,
     /// 插件脚本宿主。
     plugin_ui: Option<Rc<PluginUiHost>>,
     /// 助手提问输入框。
@@ -278,10 +254,6 @@ pub struct SettingsView {
     assistant_messages: Vec<AssistantMessage>,
     /// 助手请求是否在途。
     assistant_asking: bool,
-    /// 最近一次更新检查结果；None 表示尚未读取。
-    update_status: Option<UpdateStatus>,
-    /// 更新检查是否在途。
-    update_checking: bool,
     /// 日志导出是否在途。
     log_exporting: bool,
 }
@@ -303,7 +275,6 @@ impl SettingsView {
         let filter_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(tr(&state, "settings.filterPlaceholder"))
         });
-        let update_status = Some(state.get_update_checker().status());
         let components = state.get_config_manager().get_all_components();
         let selected_component = default_component_id(&components);
 
@@ -366,19 +337,13 @@ impl SettingsView {
             plugins: Vec::new(),
             plugin_logs: None,
             pending_uninstall: None,
-            market_repos: Vec::new(),
-            market_loading: false,
-            market_error: None,
-            market_preview_loading: false,
-            market_preview: None,
             inspector: None,
             plugin_settings: None,
+            plugin_component_scope: None,
             plugin_ui,
             assistant_input,
             assistant_messages: Vec::new(),
             assistant_asking: false,
-            update_status,
-            update_checking: false,
             log_exporting: false,
         };
 
@@ -557,7 +522,6 @@ impl SettingsView {
             Category::Models => "settings.sidebar.models",
             Category::Pipeline => "settings.sidebar.pipeline",
             Category::Plugins => "settings.sidebar.plugins",
-            Category::Market => "settings.sidebar.pluginMarket",
             Category::About => "settings.sidebar.about",
             Category::Assistant => "settings.sidebar.assistant",
             Category::Debug => "settings.sidebar.debug",
@@ -577,16 +541,6 @@ impl SettingsView {
     /// 助手请求是否在途。
     pub(super) fn assistant_asking(&self) -> bool {
         self.assistant_asking
-    }
-
-    /// 最近一次更新检查结果。
-    pub(super) fn update_status(&self) -> Option<&UpdateStatus> {
-        self.update_status.as_ref()
-    }
-
-    /// 更新检查是否在途。
-    pub(super) fn update_checking(&self) -> bool {
-        self.update_checking
     }
 
     /// 日志导出是否在途。
@@ -609,7 +563,39 @@ impl SettingsView {
         self.plugin_settings.as_ref()
     }
 
-    /// 打开第三方插件设置页；无脚本入口时回退到组件 schema 设置。
+    /// 插件原生 schema 设置页的归属范围。
+    pub(super) fn plugin_component_scope(&self) -> Option<&PluginComponentScope> {
+        self.plugin_component_scope.as_ref()
+    }
+
+    /// 按组件 id 列表查找对应的组件信息（保持输入顺序）。
+    /// 参数：ids - 组件 id 列表。
+    /// 返回：在 `ConfigManager` 中已注册的组件信息列表。
+    pub(super) fn components_by_ids(&self, ids: &[String]) -> Vec<ComponentInfo> {
+        ids.iter()
+            .filter_map(|id| {
+                self.components
+                    .iter()
+                    .find(|component| component.component_id == *id)
+                    .cloned()
+            })
+            .collect()
+    }
+
+    /// 判断插件是否至少包含一个带有可配置 schema 字段的组件。
+    /// 参数：plugin - 插件条目（内置或第三方）。
+    /// 返回：存在可配置字段时返回 true。
+    pub(super) fn plugin_has_configurable_fields(&self, plugin: &PluginInfo) -> bool {
+        let config = self.state.get_config_manager();
+        plugin.component_ids.iter().any(|component_id| {
+            config
+                .get_component_schema(component_id)
+                .is_some_and(|schema| !schema.contribution.properties.is_empty())
+        })
+    }
+
+    /// 打开插件设置页：第三方有 `[ui].settingsEntry` 时加载 `gpui-shell` 脚本设置页，
+    /// 否则（内置可配置插件或无脚本第三方插件）进入该插件专属的原生 schema 设置页。
     /// 参数：plugin - 插件条目；window/cx - GPUI 上下文。
     /// 返回：无。
     pub(super) fn open_plugin_settings(
@@ -619,31 +605,73 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         let plugin_id = plugin.plugin_id.clone();
-        let has_entry = self
-            .state
-            .get_plugin_manager()
-            .get_manifest(&plugin_id)
-            .and_then(|manifest| manifest.ui)
-            .and_then(|ui| ui.settings_entry)
-            .filter(|entry| !entry.trim().is_empty())
-            .is_some();
+        let is_third_party = plugin.kind == PluginKind::ThirdParty;
+        let has_entry = is_third_party
+            && self
+                .state
+                .get_plugin_manager()
+                .get_manifest(&plugin_id)
+                .and_then(|manifest| manifest.ui)
+                .and_then(|ui| ui.settings_entry)
+                .filter(|entry| !entry.trim().is_empty())
+                .is_some();
         if !has_entry {
-            if let Some(component_id) = plugin.component_ids.first().cloned() {
-                self.select_component(&component_id, None, window, cx);
+            let config = self.state.get_config_manager();
+            let configurable: Vec<String> = plugin
+                .component_ids
+                .iter()
+                .filter(|id| {
+                    config
+                        .get_component_schema(id)
+                        .is_some_and(|schema| !schema.contribution.properties.is_empty())
+                })
+                .cloned()
+                .collect();
+            let scoped_ids = if !configurable.is_empty() {
+                configurable
+            } else {
+                plugin.component_ids.clone()
+            };
+            let Some(first_component) = scoped_ids.first().cloned() else {
+                self.status = Some(self.tr("settings.thirdPartyPlugins.noSettings"));
+                cx.notify();
+                return;
+            };
+            if !self.confirm_navigation(cx) {
+                return;
+            }
+            self.plugin_settings = None;
+            if let Some(plugin_ui) = &self.plugin_ui {
+                plugin_ui.bridge().set_settings_plugin(None);
+            }
+            self.hotkey_recording = None;
+            self.plugin_component_scope = Some(PluginComponentScope {
+                plugin_id,
+                name: self.tr(&plugin.name),
+                component_ids: scoped_ids,
+            });
+            self.category = Category::Plugins;
+            self.page = Page::Component;
+            self.selected_component = Some(first_component);
+            self.load_component(window, cx);
+            if is_third_party {
                 self.status = Some(format!(
                     "{}: {}",
                     self.tr("settings.thirdPartyPlugins.schemaFallback"),
-                    plugin.name
+                    self.tr(&plugin.name)
                 ));
-            } else {
-                self.status = Some(self.tr("settings.thirdPartyPlugins.noSettings"));
             }
+            cx.notify();
             return;
         }
         let Some(plugin_ui) = self.plugin_ui.clone() else {
             self.status = Some(self.tr("settings.thirdPartyPlugins.shellUnavailable"));
             return;
         };
+        if !self.confirm_navigation(cx) {
+            return;
+        }
+        self.plugin_component_scope = None;
         plugin_ui.bridge().set_settings_plugin(Some(&plugin_id));
         let mut error = None;
         let selected = match plugin_ui.load_view(&plugin_id, Surface::Settings, window, cx) {
@@ -663,13 +691,53 @@ impl SettingsView {
         };
         self.plugin_settings = Some(PluginSettingsState {
             plugin_id,
-            name: plugin.name,
+            name: self.tr(&plugin.name),
             view: selected,
             error,
         });
         self.category = Category::Plugins;
         self.page = Page::PluginSettings;
         cx.notify();
+    }
+
+    /// 在插件原生 schema 设置页内切换同一插件下的不同组件，保持插件上下文不变。
+    /// 参数：component_id - 目标组件 id；window/cx - GPUI 上下文。
+    /// 返回：无；存在未保存修改且未确认时保持原组件。
+    pub(super) fn select_plugin_scope_component(
+        &mut self,
+        component_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_component.as_deref() == Some(component_id) && self.page == Page::Component
+        {
+            return;
+        }
+        if !self.confirm_navigation(cx) {
+            return;
+        }
+        self.hotkey_recording = None;
+        self.selected_component = Some(component_id.to_string());
+        self.category = Category::Plugins;
+        self.page = Page::Component;
+        self.load_component(window, cx);
+    }
+
+    /// 关闭插件原生 schema 设置页并返回插件管理列表。
+    /// 参数：cx - GPUI 上下文。
+    /// 返回：无；存在未保存修改且未确认时阻止返回。
+    pub(super) fn close_plugin_component_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.confirm_navigation(cx) {
+            return;
+        }
+        self.plugin_component_scope = None;
+        self.selected_component = None;
+        self.schema = None;
+        self.draft = json!({});
+        self.saved = json!({});
+        self.dirty = false;
+        self.page = Page::Plugins;
+        self.reload_plugins(cx);
     }
 
     /// 关闭插件脚本设置页。
@@ -682,34 +750,72 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// 重载当前正打开的第三方插件脚本设置页（用于插件重载/覆盖安装后刷新视图）。
+    /// 参数：plugin_id - 已重新加载的插件 id；window/cx - GPUI 上下文。
+    /// 返回：无。
+    fn reload_active_plugin_settings(
+        &mut self,
+        plugin_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current_name) = self
+            .plugin_settings
+            .as_ref()
+            .filter(|state| state.plugin_id == plugin_id)
+            .map(|state| state.name.clone())
+        else {
+            return;
+        };
+        let Some(plugin_ui) = self.plugin_ui.clone() else {
+            return;
+        };
+        plugin_ui.bridge().set_settings_plugin(Some(plugin_id));
+        let (view, error) = match plugin_ui.load_view(plugin_id, Surface::Settings, window, cx) {
+            Ok(view) => (
+                Some(PluginView {
+                    plugin_id: plugin_id.to_string(),
+                    view,
+                }),
+                None,
+            ),
+            Err(load_error) => (
+                None,
+                Some(format!(
+                    "{}: {load_error}",
+                    self.tr("settings.thirdPartyPlugins.settingsLoadFailed")
+                )),
+            ),
+        };
+        self.plugin_settings = Some(PluginSettingsState {
+            plugin_id: plugin_id.to_string(),
+            name: current_name,
+            view,
+            error,
+        });
+        cx.notify();
+    }
+
+    /// 判断指定组件是否归属给定插件（用于决定配置变更时是否刷新脚本设置视图）。
+    /// 参数：plugin_id - 插件 id；component_id - 变更的组件 id。
+    /// 返回：归属该插件时返回 true。
+    fn plugin_owns_component(&self, plugin_id: &str, component_id: &str) -> bool {
+        if plugin_id == component_id {
+            return true;
+        }
+        let manager = self.state.get_plugin_manager();
+        let config = self.state.get_config_manager();
+        let dispatcher = self.state.get_session_dispatcher();
+        manager
+            .list_plugins(&config, dispatcher)
+            .into_iter()
+            .find(|plugin| plugin.plugin_id == plugin_id)
+            .is_some_and(|plugin| plugin.component_ids.iter().any(|id| id == component_id))
+    }
+
     /// 待确认卸载插件 id。
     pub(super) fn pending_uninstall(&self) -> Option<&str> {
         self.pending_uninstall.as_deref()
-    }
-
-    /// 市场仓库。
-    pub(super) fn market_repos(&self) -> &[MarketRepo] {
-        &self.market_repos
-    }
-
-    /// 市场是否加载中。
-    pub(super) fn market_loading(&self) -> bool {
-        self.market_loading
-    }
-
-    /// 市场错误。
-    pub(super) fn market_error(&self) -> Option<&str> {
-        self.market_error.as_deref()
-    }
-
-    /// 市场安装预检结果。
-    pub(super) fn market_preview(&self) -> Option<&MarketInstallPreview> {
-        self.market_preview.as_ref()
-    }
-
-    /// 市场预检是否在途。
-    pub(super) fn market_preview_loading(&self) -> bool {
-        self.market_preview_loading
     }
 
     /// 检查器快照。
@@ -906,16 +1012,14 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if category == self.category
-            && category != Category::Plugins
-            && category != Category::Market
-        {
+        if category == self.category && category != Category::Plugins {
             return;
         }
         if !self.confirm_navigation(cx) {
             return;
         }
         self.plugin_settings = None;
+        self.plugin_component_scope = None;
         if let Some(plugin_ui) = &self.plugin_ui {
             plugin_ui.bridge().set_settings_plugin(None);
         }
@@ -927,16 +1031,8 @@ impl SettingsView {
                 self.page = Page::Plugins;
                 self.reload_plugins(cx);
             }
-            Category::Market => {
-                self.page = Page::Market;
-                self.reload_plugins(cx);
-                if self.market_repos.is_empty() && !self.market_loading {
-                    self.load_market(window, cx);
-                }
-            }
             Category::About => {
                 self.page = Page::About;
-                self.update_status = Some(self.state.get_update_checker().status());
             }
             Category::Assistant => self.page = Page::Assistant,
             Category::Debug => {
@@ -973,12 +1069,26 @@ impl SettingsView {
             return;
         }
         self.plugin_settings = None;
+        self.plugin_component_scope = None;
         if let Some(plugin_ui) = &self.plugin_ui {
             plugin_ui.bridge().set_settings_plugin(None);
         }
         self.hotkey_recording = None;
         self.selected_component = Some(component_id.to_string());
         self.category = self.category_for_component(component_id);
+        if self.category == Category::Plugins {
+            let name = self
+                .components
+                .iter()
+                .find(|component| component.component_id == component_id)
+                .map(|component| self.tr(&component.component_name))
+                .unwrap_or_else(|| component_id.to_string());
+            self.plugin_component_scope = Some(PluginComponentScope {
+                plugin_id: component_id.to_string(),
+                name,
+                component_ids: vec![component_id.to_string()],
+            });
+        }
         if self.category == Category::Pipeline {
             if let Some(component) = self
                 .components
@@ -1125,33 +1235,6 @@ impl SettingsView {
                         text: this.tr("settings.assistant.failed"),
                         references: Vec::new(),
                     }),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// 检查版本更新并刷新关于页状态。
-    /// 参数：window/cx - GPUI 上下文。
-    /// 返回：无；检查在途时忽略。
-    pub(super) fn check_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.update_checking {
-            return;
-        }
-        self.update_checking = true;
-        cx.notify();
-        let state = self.state.clone();
-        let (sender, receiver) = oneshot::channel();
-        runtime::spawn(async move {
-            let _ = sender.send(updater::check_and_sync(&state, false).await);
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let status = receiver.await;
-            let _ = this.update_in(cx, |this, _window, cx| {
-                this.update_checking = false;
-                if let Ok(status) = status {
-                    this.update_status = Some(status);
                 }
                 cx.notify();
             });
@@ -2626,207 +2709,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// 加载插件市场列表。
-    pub(super) fn load_market(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.market_loading = true;
-        self.market_error = None;
-        cx.notify();
-        let (sender, receiver) = oneshot::channel();
-        runtime::spawn(async move {
-            let _ = sender.send(GitHubMarketClient::new().list_repos().await);
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = receiver.await;
-            let _ = this.update_in(cx, |this, _window, cx| {
-                match result {
-                    Ok(Ok(repos)) => {
-                        this.market_repos = repos;
-                        this.market_loading = false;
-                        this.market_error = None;
-                    }
-                    Ok(Err(error)) => {
-                        this.market_loading = false;
-                        this.market_error = Some(error.to_string());
-                    }
-                    Err(_) => {
-                        this.market_loading = false;
-                        this.market_error = Some(
-                            this.tr("settings.pluginMarket.loadFailed")
-                                .replace("{reason}", &this.tr("settings.cancel")),
-                        );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// 预检市场仓库最新发布：下载到缓存、读取清单、检查已安装版本。
-    /// 参数：repo - 市场仓库；overwrite - 是否覆盖安装；window/cx - GPUI 上下文。
-    /// 返回：无；成功后显示安装确认。
-    pub(super) fn preview_market(
-        &mut self,
-        repo: MarketRepo,
-        overwrite: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.market_preview_loading {
-            return;
-        }
-        if let Some(previous) = self.market_preview.take() {
-            let handle = self.state.get_core_handle();
-            runtime::spawn(async move {
-                let _ = handle.cache_delete("market", &previous.asset_name).await;
-            });
-        }
-        self.market_preview_loading = true;
-        self.market_error = None;
-        cx.notify();
-        let manager = self.state.get_plugin_manager();
-        let handle = self.state.get_core_handle();
-        let repo_name = repo.full_name.clone();
-        let (sender, receiver) = oneshot::channel();
-        runtime::spawn(async move {
-            let result = async {
-                let client = GitHubMarketClient::new();
-                let release = client
-                    .get_release(&repo_name)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                let cache_dir = handle
-                    .resolve_path(zerolaunch_plugin_api::services::path::KnownPath::AppCacheDir)
-                    .map_err(|error| error.to_string())?;
-                let dest = Path::new(&cache_dir)
-                    .join(handle.plugin_id())
-                    .join("market")
-                    .join(&release.asset_name);
-                if !dest.exists() {
-                    let bytes = client
-                        .download(&release.download_url)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    handle
-                        .cache_put("market", &release.asset_name, &bytes)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                }
-                let manifest = match manager.inspect_package(&dest) {
-                    Ok(manifest) => manifest,
-                    Err(error) => {
-                        let _ = handle.cache_delete("market", &release.asset_name).await;
-                        return Err(error.to_string());
-                    }
-                };
-                let installed_version = manager
-                    .get_manifest(&manifest.plugin.id)
-                    .map(|installed| installed.plugin.version);
-                Ok::<_, String>((
-                    release.asset_name,
-                    dest,
-                    manifest.plugin.id,
-                    manifest.plugin.name,
-                    manifest.plugin.version,
-                    installed_version,
-                ))
-            }
-            .await;
-            let _ = sender.send(result);
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = receiver.await;
-            let _ = this.update_in(cx, |this, _window, cx| {
-                this.market_preview_loading = false;
-                match result {
-                    Ok(Ok((asset_name, package, plugin_id, name, version, installed_version))) => {
-                        let overwrite = overwrite || installed_version.is_some();
-                        this.market_preview = Some(MarketInstallPreview {
-                            repo,
-                            package,
-                            asset_name,
-                            plugin_id,
-                            name,
-                            version,
-                            installed_version,
-                            overwrite,
-                        });
-                    }
-                    Ok(Err(error)) => {
-                        this.market_error = Some(format!(
-                            "{}: {error}",
-                            this.tr("settings.pluginMarket.previewFailed")
-                        ));
-                    }
-                    Err(_) => {
-                        this.market_error = Some(this.tr("settings.pluginMarket.previewFailed"));
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// 确认安装市场预检结果。
-    pub(super) fn confirm_market_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(preview) = self.market_preview.take() else {
-            return;
-        };
-        let manager = self.state.get_plugin_manager();
-        let handle = self.state.get_core_handle();
-        let host: Arc<dyn zerolaunch_rs_lib::core::host::Host> = self.host.clone();
-        let (sender, receiver) = oneshot::channel();
-        let asset_name = preview.asset_name.clone();
-        let package = preview.package.clone();
-        let overwrite = preview.overwrite;
-        runtime::spawn(async move {
-            let result = manager
-                .install(&package, overwrite, host)
-                .await
-                .map_err(|error| error.to_string());
-            let _ = handle.cache_delete("market", &asset_name).await;
-            let _ = sender.send(result);
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = receiver.await;
-            let _ = this.update_in(cx, |this, _window, cx| {
-                match result {
-                    Ok(Ok(info)) => {
-                        this.status = Some(format!(
-                            "{}: {} {}",
-                            this.tr("settings.pluginMarket.installSuccess"),
-                            info.name,
-                            info.version
-                        ));
-                    }
-                    Ok(Err(error)) => {
-                        this.status = Some(format!(
-                            "{}: {error}",
-                            this.tr("settings.pluginMarket.installFailed")
-                        ));
-                    }
-                    Err(_) => this.status = Some(this.tr("settings.pluginMarket.installFailed")),
-                }
-                this.reload_plugins(cx);
-            });
-        })
-        .detach();
-    }
-
-    /// 取消市场安装预检并清理缓存包。
-    pub(super) fn cancel_market_preview(&mut self, cx: &mut Context<Self>) {
-        let Some(preview) = self.market_preview.take() else {
-            return;
-        };
-        let handle = self.state.get_core_handle();
-        runtime::spawn(async move {
-            let _ = handle.cache_delete("market", &preview.asset_name).await;
-        });
-        self.market_preview_loading = false;
-        cx.notify();
-    }
-
     /// 刷新检查器快照。
     pub(super) fn refresh_inspector(&mut self, cx: &mut Context<Self>) {
         if !self.state.is_debug_mode() {
@@ -3107,14 +2989,22 @@ impl SettingsView {
                 {
                     self.load_component(window, cx);
                 }
+                if let Some(state) = &self.plugin_settings {
+                    if self.plugin_owns_component(&state.plugin_id, &component_id) {
+                        if let Some(view) = &state.view {
+                            view.refresh(cx);
+                        }
+                    }
+                }
                 self.components = self.state.get_config_manager().get_all_components();
             }
             HostEvent::SystemThemeChanged => {
                 theme::apply_global_theme(&self.state, &self.host, cx);
                 cx.notify();
             }
-            HostEvent::PluginInstalled { .. } => {
+            HostEvent::PluginInstalled { plugin_id, .. } => {
                 self.components = self.state.get_config_manager().get_all_components();
+                self.reload_active_plugin_settings(&plugin_id, window, cx);
                 if self.page == Page::Plugins {
                     self.reload_plugins(cx);
                 }
@@ -3126,6 +3016,19 @@ impl SettingsView {
                     .is_some_and(|state| state.plugin_id == plugin_id)
                 {
                     self.close_plugin_settings(cx);
+                }
+                if self
+                    .plugin_component_scope
+                    .as_ref()
+                    .is_some_and(|scope| scope.plugin_id == plugin_id)
+                {
+                    self.plugin_component_scope = None;
+                    self.selected_component = None;
+                    self.schema = None;
+                    self.draft = json!({});
+                    self.saved = json!({});
+                    self.dirty = false;
+                    self.page = Page::Plugins;
                 }
                 self.components = self.state.get_config_manager().get_all_components();
                 if self.page == Page::Plugins {

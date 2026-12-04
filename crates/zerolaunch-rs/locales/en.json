@@ -115,7 +115,6 @@
       "models": "Model Management",
       "pipeline": "Search Pipeline",
       "plugins": "Plugins",
-      "pluginMarket": "Plugin Market",
       "debug": "Debug Tools",
       "about": "About",
       "assistant": "Ask AI",
@@ -154,14 +153,7 @@
       "exportLogsHint": "Package logs to attach to issue reports",
       "exportLogsFilter": "Zip archive",
       "exportLogsSuccess": "Logs exported to {path}",
-      "exportLogsFailed": "Failed to export logs: {message}",
-      "updateTitle": "Updates",
-      "checkUpdate": "Check for Updates",
-      "checking": "Checking…",
-      "upToDate": "You're on the latest version v{version}",
-      "updateAvailable": "Update available: v{version}",
-      "viewRelease": "View release page",
-      "checkFailed": "Update check failed, please try again later"
+      "exportLogsFailed": "Failed to export logs: {message}"
     },
     "save": "Apply",
     "searchPlaceholder": "Search settings",
@@ -268,7 +260,7 @@
       "title": "Plugins",
       "intro": "Plugin Guide",
       "introWhatTitle": "What is a plugin",
-      "introWhatBody": "ZeroLaunch can be extended with plugins that run alongside the host. Plugins come from two sources: built-in plugins ship with the app (e.g. Calculator, Translator); third-party plugins are developed separately — install them from the Plugin Market or drop a .zip package onto this page. By UI form, plugins come in two kinds: inline and standalone.",
+      "introWhatBody": "ZeroLaunch can be extended with plugins that run alongside the host. Plugins come from two sources: built-in plugins ship with the app (e.g. Calculator, Translator); third-party plugins are developed separately — drop a .zip package onto this page or install from a local folder. By UI form, plugins come in two kinds: inline and standalone.",
       "introFormTitle": "The two plugin forms",
       "inlineName": "Inline plugin",
       "panelName": "Standalone plugin",
@@ -393,32 +385,6 @@
         "scoreBooster": "Adjusts and ranks",
         "actionExecutor": "Runs on Enter"
       }
-    },
-    "pluginMarket": {
-      "title": "Plugin Market",
-      "subtitle": "Discover and install plugins tagged zerolaunch-plugin on GitHub",
-      "loadFailed": "Failed to load plugin market: {reason}",
-      "refresh": "Refresh",
-      "lastUpdated": "Last updated: {time}",
-      "refreshFailedUsingCache": "Refresh failed, showing cached data: {reason}",
-      "empty": "No plugins available",
-      "install": "Install",
-      "viewOnGithub": "View on GitHub",
-      "installSuccess": "Plugin installed",
-      "installFailed": "Install failed",
-      "previewFailed": "Failed to fetch plugin info",
-      "metaLoading": "Loading release info…",
-      "noRelease": "This repository has no release yet — cannot install",
-      "metadataInvalid": "Release metadata unusable",
-      "noMetadata": "This release ships no market metadata",
-      "installConfirmPositive": "Install",
-      "installRiskTitle": "Security notice",
-      "installRiskContent": "Third-party plugins run with the same permissions as this application. Only install plugins from trusted sources.",
-      "overwriteConfirmContent": "Plugin {name} is already installed. Overwrite with the new version?",
-      "overwriteConfirmPositive": "Overwrite",
-      "update": "Update",
-      "installed": "Installed",
-      "installedVersion": "Local v{version}"
     }
   },
   "error": {
@@ -503,17 +469,7 @@
     "refreshDatabase": "Refresh Database",
     "reregisterHotkeys": "Reregister Hotkeys",
     "gameMode": "Game Mode",
-    "checkUpdate": "Check for Updates",
-    "updateAvailable": "Update available: v{version}",
-    "checking": "Checking…",
-    "upToDate": "Check for Updates (up to date: v{version})",
-    "checkFailed": "Check for Updates (failed)",
     "exitProgram": "Exit"
-  },
-  "update": {
-    "toastTitle": "ZeroLaunch-rs",
-    "upToDate": "You're on the latest version v{version}",
-    "checkFailed": "Update check failed, please try again later"
   },
   "components": {
     "appearance-config": {

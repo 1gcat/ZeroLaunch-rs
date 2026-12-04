@@ -17,7 +17,7 @@ use zerolaunch_rs_lib::core::app_command::{self, AppCommand};
 /// 托盘菜单当前语言的文案快照。
 ///
 /// 由宿主按 `I18nManager` 生成，整体投递给托盘线程替换菜单文本；
-/// 不参与持久化，语言或更新状态变化时重新生成。
+/// 不参与持久化，语言变化时重新生成。
 #[derive(Debug, Clone)]
 pub struct TrayLabels {
     /// 打开设置菜单项。
@@ -28,8 +28,6 @@ pub struct TrayLabels {
     pub reregister: String,
     /// 游戏模式勾选项。
     pub game_mode: String,
-    /// 检查更新菜单项（可能带检查结果）。
-    pub update: String,
     /// 退出菜单项。
     pub exit: String,
 }
@@ -61,8 +59,6 @@ struct TrayItems {
     reregister: MenuItem,
     /// 游戏模式勾选项。
     game_mode: CheckMenuItem,
-    /// 检查更新菜单项。
-    update: MenuItem,
     /// 退出菜单项。
     exit: MenuItem,
 }
@@ -94,7 +90,7 @@ impl Tray {
     }
 
     /// 替换菜单文案。
-    /// 参数：labels - 新语言/新更新状态对应的完整文案。
+    /// 参数：labels - 新语言对应的完整文案。
     /// 返回：无；托盘线程已退出时忽略。
     pub fn set_labels(&self, labels: TrayLabels) {
         let _ = self.commands.send(TrayCommand::Labels(labels));
@@ -139,7 +135,6 @@ fn run(
             "refresh" => AppCommand::RefreshCandidates,
             "reregister" => AppCommand::ReregisterHotkeys,
             "toggle_game_mode" => AppCommand::ToggleGameMode,
-            "check_update" => AppCommand::CheckUpdate,
             "exit" => AppCommand::ExitProgram,
             _ => return,
         };
@@ -169,7 +164,6 @@ fn run(
                         items.refresh.set_text(&next.refresh);
                         items.reregister.set_text(&next.reregister);
                         items.game_mode.set_text(&next.game_mode);
-                        items.update.set_text(&next.update);
                         items.exit.set_text(&next.exit);
                     }
                 }
@@ -216,7 +210,6 @@ fn build(
     let refresh = MenuItem::with_id("refresh", &labels.refresh, true, None);
     let reregister = MenuItem::with_id("reregister", &labels.reregister, true, None);
     let game_mode = CheckMenuItem::with_id("toggle_game_mode", &labels.game_mode, true, game, None);
-    let update = MenuItem::with_id("check_update", &labels.update, true, None);
     let exit = MenuItem::with_id("exit", &labels.exit, true, None);
 
     let menu = Menu::new();
@@ -227,7 +220,6 @@ fn build(
         .and_then(|_| menu.append(&reregister))
         .and_then(|_| menu.append(&game_mode))
         .and_then(|_| menu.append(&PredefinedMenuItem::separator()))
-        .and_then(|_| menu.append(&update))
         .and_then(|_| menu.append(&exit));
     if let Err(error) = built {
         tracing::warn!("构建托盘菜单失败: {error}");
@@ -257,7 +249,6 @@ fn build(
             refresh,
             reregister,
             game_mode,
-            update,
             exit,
         },
     ))

@@ -1,15 +1,13 @@
 //! 插件图标载荷：图标字节 → data URL 的唯一实现。
 //!
-//! 宿主有两处消费插件图标：已安装插件（`manager::read_plugin_icon` 读插件目录
-//! 内的图标文件）与插件市场（`plugin_market` 读 release 附带的图标资产字节，
-//! 见 `crates/zerolaunch-rs/src/plugin_market/mod.rs`）。MIME 推断与大小上限在此单点定义，
-//! 避免两处各写一份映射后漂移。
+//! 供插件目录图标读取（`read_plugin_icon`）及其他插件元数据消费方共享，
+//! MIME 推断与大小上限在此单点定义。
 
 use base64::Engine;
 use std::path::Path;
 use tracing::warn;
 
-/// 图标载荷大小上限（1MB）：避免超大图标膨胀 IPC 载荷（plugin_list / 市场卡片）。
+/// 图标载荷大小上限（1MB）：避免超大图标膨胀插件展示载荷。
 pub const MAX_ICON_BYTES: u64 = 1024 * 1024;
 
 /// 根据图标文件扩展名推断 MIME 类型，未知扩展名回退 `image/png`。

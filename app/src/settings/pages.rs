@@ -1,4 +1,4 @@
-//! 设置次级页面渲染：搜索管道、插件管理、插件设置、插件市场、关于、AI 助手、调试检查器。
+//! 设置次级页面渲染：搜索管道、插件管理、插件设置、关于、AI 助手、调试检查器。
 //!
 //! 统一遵循「纯墨灰阶 × 朱砂红」与 GPUI Kit 桌面规范：
 //! - 全部间距、尺寸与字阶基于 `rem` 与主题语义 token；
@@ -509,6 +509,21 @@ impl SettingsView {
                 .gap_1p5()
                 .items_center()
                 .justify_end();
+            if !is_third_party && self.plugin_has_configurable_fields(&plugin) {
+                actions = actions.child(
+                    Button::new(format!("plugin-settings-{id}"))
+                        .label(self.tr("settings.thirdPartyPlugins.settings"))
+                        .outline()
+                        .small()
+                        .compact()
+                        .on_click(cx.listener({
+                            let plugin = plugin.clone();
+                            move |this, _, window, cx| {
+                                this.open_plugin_settings(plugin.clone(), window, cx)
+                            }
+                        })),
+                );
+            }
             if is_third_party {
                 actions = actions
                     .child(
@@ -711,237 +726,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// 插件市场页：细线仓库列表 + 顶部风险确认条。
-    pub(super) fn render_market(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
-        let muted = cx.theme().muted_foreground;
-        let secondary = cx.theme().secondary;
-        let radius_lg = cx.theme().radius_lg;
-        let mono = cx.theme().mono_font_family.clone();
-
-        let mut page = v_flex()
-            .w_full()
-            .max_w(rems(52.))
-            .px_6()
-            .pt_5()
-            .pb_6()
-            .gap_4()
-            .child(
-                h_flex()
-                    .pb_3()
-                    .border_b_1()
-                    .border_color(border)
-                    .gap_3()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_semibold()
-                            .child(self.tr("settings.pluginMarket.title")),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("settings-market-refresh")
-                            .label(self.tr("settings.pluginMarket.refresh"))
-                            .outline()
-                            .loading(self.market_loading())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.load_market(window, cx)),
-                            ),
-                    ),
-            );
-
-        if let Some(preview) = self.market_preview() {
-            let installed = preview.installed_version.as_deref();
-            let content = match installed {
-                Some(version) => self
-                    .tr("settings.pluginMarket.overwriteConfirmContent")
-                    .replace("{name}", &preview.name)
-                    .replace("{version}", version),
-                None => self.tr("settings.pluginMarket.installRiskContent"),
-            };
-            let confirm_label = if preview.overwrite {
-                self.tr("settings.pluginMarket.overwriteConfirmPositive")
-            } else {
-                self.tr("settings.pluginMarket.installConfirmPositive")
-            };
-            page =
-                page.child(
-                    v_flex()
-                        .gap_2()
-                        .p_4()
-                        .rounded(radius_lg)
-                        .bg(secondary)
-                        .border_1()
-                        .border_color(cx.theme().warning)
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .size_4()
-                                        .text_color(cx.theme().warning),
-                                )
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(self.tr("settings.pluginMarket.installRiskTitle")),
-                                ),
-                        )
-                        .child(div().text_sm().child(content))
-                        .child(
-                            div()
-                                .font_family(mono.clone())
-                                .text_xs()
-                                .text_color(muted)
-                                .child(format!(
-                                    "{} · {} v{} · {}",
-                                    preview.repo.full_name,
-                                    preview.plugin_id,
-                                    preview.version,
-                                    match installed {
-                                        Some(version) => self
-                                            .tr("settings.pluginMarket.installedVersion")
-                                            .replace("{version}", version),
-                                        None => self.tr("settings.pluginMarket.install"),
-                                    }
-                                )),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .pt_1()
-                                .justify_end()
-                                .child(
-                                    Button::new("market-preview-cancel")
-                                        .label(self.tr("settings.cancel"))
-                                        .outline()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.cancel_market_preview(cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new("market-preview-confirm")
-                                        .label(confirm_label)
-                                        .primary()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.confirm_market_install(window, cx)
-                                        })),
-                                ),
-                        ),
-                );
-        }
-
-        if self.market_preview_loading() || self.market_loading() {
-            page = page.child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(Spinner::new().small())
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(self.tr("settings.loading")),
-                    ),
-            );
-        }
-        if let Some(error) = self.market_error() {
-            page = page.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(error.to_string()),
-            );
-        }
-        if self.market_repos().is_empty() && !self.market_loading() {
-            return page
-                .child(
-                    div()
-                        .py_4()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(self.tr("settings.pluginMarket.empty")),
-                )
-                .into_any_element();
-        }
-
-        let repos = self.market_repos().to_vec();
-        let total = repos.len();
-        let mut list = v_flex().w_full();
-        for (idx, repo) in repos.into_iter().enumerate() {
-            let repo_for_install = repo.clone();
-            list = list.child(
-                h_flex()
-                    .py_3p5()
-                    .gap_4()
-                    .items_center()
-                    .when(idx + 1 < total, |this| {
-                        this.border_b_1().border_color(border)
-                    })
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_baseline()
-                                    .child(div().text_sm().font_medium().child(repo.name.clone()))
-                                    .child(
-                                        div()
-                                            .font_family(mono.clone())
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(repo.full_name.clone()),
-                                    ),
-                            )
-                            .when(!repo.description.is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(repo.description.clone()),
-                                )
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap_3()
-                            .items_center()
-                            .child(
-                                Link::new(format!("market-open-{}", repo.full_name))
-                                    .text_sm()
-                                    .on_click(cx.listener({
-                                        let url = repo.html_url.clone();
-                                        move |this, _, _, _| this.open_url(&url)
-                                    }))
-                                    .child(self.tr("settings.pluginMarket.viewOnGithub")),
-                            )
-                            .child(
-                                Button::new(format!("market-install-{}", repo.full_name))
-                                    .label(self.tr("settings.pluginMarket.install"))
-                                    .outline()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.preview_market(
-                                            repo_for_install.clone(),
-                                            false,
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    ),
-            );
-        }
-
-        page.child(list).into_any_element()
-    }
-
     /// 关于页：印刷风头部 + 水平细线操作行 + 元数据与外部链接组。
     pub(super) fn render_about(&self, cx: &mut Context<Self>) -> AnyElement {
         let border = cx.theme().border;
@@ -1012,12 +796,8 @@ impl SettingsView {
                             .child(self.tr("settings.aboutPage.tagline")),
                     ),
             )
-            .child(
-                v_flex()
-                    .w_full()
-                    .child(self.render_update_row(cx))
-                    .child(self.render_log_row(cx)),
-            )
+            // 操作行容器：供日志导出及未来版本检查等行级能力挂载。
+            .child(v_flex().w_full().child(self.render_log_row(cx)))
             .child(
                 h_flex()
                     .flex_wrap()
@@ -1046,75 +826,6 @@ impl SettingsView {
                     .text_xs()
                     .text_color(muted)
                     .child(self.tr("settings.aboutPage.copyright")),
-            )
-            .into_any_element()
-    }
-
-    /// 关于页版本更新水平细线行。
-    fn render_update_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let checking = self.update_checking();
-        let status = self.update_status();
-        let hint = if checking {
-            self.tr("settings.aboutPage.checking")
-        } else {
-            match status {
-                Some(status) if status.has_update => {
-                    self.tr("settings.aboutPage.updateAvailable").replace(
-                        "{version}",
-                        status.latest_version.as_deref().unwrap_or_default(),
-                    )
-                }
-                Some(status) if status.error.is_some() => self.tr("settings.aboutPage.checkFailed"),
-                Some(status) if status.checked_at.is_some() => self
-                    .tr("settings.aboutPage.upToDate")
-                    .replace("{version}", &status.current_version),
-                _ => String::new(),
-            }
-        };
-        let release_url = status
-            .filter(|status| status.has_update)
-            .and_then(|status| status.release_url.clone());
-
-        h_flex()
-            .py_3()
-            .gap_3()
-            .items_center()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .child(self.tr("settings.aboutPage.updateTitle")),
-                    )
-                    .when(!hint.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(hint),
-                        )
-                    }),
-            )
-            .when_some(release_url, |this, url| {
-                this.child(
-                    Link::new("about-view-release")
-                        .text_sm()
-                        .on_click(cx.listener(move |this, _, _, _| this.open_url(&url)))
-                        .child(self.tr("settings.aboutPage.viewRelease")),
-                )
-            })
-            .child(
-                Button::new("about-check-update")
-                    .label(self.tr("settings.aboutPage.checkUpdate"))
-                    .outline()
-                    .loading(checking)
-                    .on_click(cx.listener(|this, _, window, cx| this.check_update(window, cx))),
             )
             .into_any_element()
     }

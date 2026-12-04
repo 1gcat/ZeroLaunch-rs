@@ -7,6 +7,7 @@ use base64::Engine as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{Entity, Image, ImageFormat};
 use serde_json::Value;
+use zerolaunch_plugin_api::keyword_trigger_match;
 use zerolaunch_plugin_api::plugin::{ListItem, ResultAction};
 use zerolaunch_plugin_api::services::IconRequest;
 use zerolaunch_rs_lib::core::config::exclusion_settings::ExclusionKind;
@@ -130,6 +131,52 @@ pub struct ParamState {
     pub invalid: bool,
 }
 
+/// 插件面板的本地输入匹配模型（镜像后端 `InputMatch`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelInputMatch {
+    /// 关键词触发：首词命中触发词 + 空格（与 `keyword_trigger_match` 同源）。
+    Keywords(Vec<String>),
+    /// 插件自决：非空输入视为仍属于当前面板，空输入退出。
+    Custom,
+}
+
+impl PanelInputMatch {
+    /// 从 `SessionStateEvent::Plugin.inputMatch` JSON 解析匹配模型。
+    /// 参数：value - 事件中的 `inputMatch` 字段。
+    /// 返回：可识别的匹配模型；缺失或为 null 时返回 None。
+    pub fn from_json(value: Option<&Value>) -> Option<Self> {
+        let obj = value?.as_object()?;
+        match obj.get("model")?.as_str()? {
+            "keywords" => {
+                let keywords = obj
+                    .get("triggerKeywords")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(Self::Keywords(keywords))
+            }
+            "custom" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+
+    /// 判断当前输入是否仍归属该插件面板。
+    /// 参数：raw_query - 搜索框原始输入文本。
+    /// 返回：仍归属本面板时返回 true。
+    pub fn matches(&self, raw_query: &str) -> bool {
+        match self {
+            Self::Keywords(keywords) => keyword_trigger_match(keywords, raw_query).is_some(),
+            Self::Custom => !raw_query.trim().is_empty(),
+        }
+    }
+}
+
 /// 插件面板容器状态。
 #[derive(Clone)]
 pub struct PanelState {
@@ -141,6 +188,19 @@ pub struct PanelState {
     pub actions: Vec<ActionInfo>,
     /// 面板所属插件 id。
     pub plugin_id: Option<String>,
+    /// 预解码的面板图标（如 `smart-target` 携带的 data URL），避免渲染期重复解码。
+    pub icon: Option<Arc<Image>>,
+}
+
+impl PanelState {
+    /// 从面板数据中预解码可选 `icon` data URL。
+    /// 参数：data - 面板数据 JSON。
+    /// 返回：解码成功后的图像；缺失或非 data URL 时返回 None。
+    pub fn decode_panel_icon(data: &Value) -> Option<Arc<Image>> {
+        data.get("icon")
+            .and_then(Value::as_str)
+            .and_then(decode_icon)
+    }
 }
 
 /// 隐藏方式选择面板状态。
@@ -285,8 +345,9 @@ pub fn decode_image_bytes(bytes: Vec<u8>) -> Option<Arc<Image>> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_image_bytes;
+    use super::{decode_image_bytes, PanelInputMatch, PanelState};
     use gpui_kit::ImageFormat;
+    use serde_json::json;
 
     #[test]
     fn decode_image_bytes_detects_formats_and_rejects_invalid_bytes() {
@@ -314,5 +375,42 @@ mod tests {
 
         assert!(decode_image_bytes(Vec::new()).is_none());
         assert!(decode_image_bytes(b"not an image".to_vec()).is_none());
+    }
+
+    #[test]
+    fn panel_input_match_parses_and_evaluates_keywords_and_custom() {
+        let kw = PanelInputMatch::from_json(Some(&json!({
+            "model": "keywords",
+            "triggerKeywords": ["fy", "tr"]
+        })))
+        .expect("keywords matcher");
+        assert!(kw.matches("fy "));
+        assert!(kw.matches("FY hello world"));
+        assert!(kw.matches("tr test"));
+        assert!(!kw.matches("fy"));
+        assert!(!kw.matches("fyhello"));
+        assert!(!kw.matches(""));
+
+        let custom = PanelInputMatch::from_json(Some(&json!({ "model": "custom" })))
+            .expect("custom matcher");
+        assert!(custom.matches("1+1"));
+        assert!(!custom.matches("   "));
+
+        assert!(PanelInputMatch::from_json(None).is_none());
+        assert!(PanelInputMatch::from_json(Some(&json!(null))).is_none());
+        assert!(PanelInputMatch::from_json(Some(&json!({ "model": "unknown" }))).is_none());
+    }
+
+    #[test]
+    fn panel_state_decode_panel_icon_reads_valid_data_url() {
+        let data = json!({
+            "icon": "data:image/png;base64,iVBORw0KGgo=",
+            "target": "https://example.com"
+        });
+        let img = PanelState::decode_panel_icon(&data).expect("valid png data url");
+        assert_eq!(img.format(), ImageFormat::Png);
+
+        assert!(PanelState::decode_panel_icon(&json!({ "target": "C:\\Windows" })).is_none());
+        assert!(PanelState::decode_panel_icon(&json!({ "icon": "not-a-data-url" })).is_none());
     }
 }

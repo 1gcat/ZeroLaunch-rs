@@ -3,11 +3,13 @@
 //! GPUI 只提供窗口内容与激活事件，不暴露显示/隐藏、置顶与跳过任务栏；
 //! 这些启动器窗口语义在本模块集中实现，Host 与视图只调用这里的薄封装。
 
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::{Mutex, OnceLock};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::core::{BOOL, PCSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::core::{BOOL, PCSTR, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMNCRENDERINGPOLICY, DWMNCRP_DISABLED,
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -21,12 +23,20 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOW,
-    SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible,
+    LoadImageW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTSIZE,
+    LR_LOADFROMFILE, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, WM_SETICON,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use zerolaunch_plugin_api::services::window::MonitorInfo;
+
+/// 进程级窗口图标句柄缓存（路径 → `(大图标 HICON, 小图标 HICON)`）。
+///
+/// Windows 任务栏与 DWM 在窗口存活期间随时按句柄读取图标，因此图标句柄需常驻进程生命周期，
+/// 按路径缓存既避免重复加载泄漏 GDI 句柄，也确保句柄在窗口关闭前保持有效。
+static WINDOW_ICON_CACHE: OnceLock<Mutex<HashMap<String, (isize, isize)>>> = OnceLock::new();
 
 /// 从 GPUI 窗口读取顶层 HWND。
 /// 参数：window - 当前 GPUI 窗口。
@@ -183,8 +193,102 @@ pub fn set_window_title(hwnd: isize, title: &str) {
     }
     let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        let _ = SetWindowTextW(HWND(hwnd as *mut _), windows::core::PCWSTR(wide.as_ptr()));
+        let _ = SetWindowTextW(HWND(hwnd as *mut _), PCWSTR(wide.as_ptr()));
     }
+}
+
+/// 为顶层窗口设置 Win32 大/小图标（`WM_SETICON`），使任务栏与 Alt+Tab 展示应用图标。
+/// 参数：hwnd - 顶层窗口句柄；icon_path - `.ico` 图标文件路径。
+/// 返回：至少成功设置一个图标时返回 true；句柄无效、路径为空或加载失败时返回 false。
+pub fn set_window_icon(hwnd: isize, icon_path: &str) -> bool {
+    if hwnd == 0 || icon_path.trim().is_empty() {
+        return false;
+    }
+    let Some((big_icon, small_icon)) = load_cached_window_icons(icon_path) else {
+        return false;
+    };
+    let window = HWND(hwnd as *mut _);
+    unsafe {
+        if big_icon != 0 {
+            let _ = SendMessageW(
+                window,
+                WM_SETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(big_icon)),
+            );
+        }
+        if small_icon != 0 {
+            let _ = SendMessageW(
+                window,
+                WM_SETICON,
+                Some(WPARAM(ICON_SMALL as usize)),
+                Some(LPARAM(small_icon)),
+            );
+        }
+    }
+    big_icon != 0 || small_icon != 0
+}
+
+/// 从磁盘加载并缓存 `.ico` 的大图标（任务栏/Alt+Tab）和小图标（标题栏）。
+/// 参数：icon_path - `.ico` 文件路径。
+/// 返回：成功加载至少一个图标时返回 `Some((big, small))`；均失败返回 None。
+fn load_cached_window_icons(icon_path: &str) -> Option<(isize, isize)> {
+    let cache = WINDOW_ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(pair) = cache
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(icon_path)
+        .copied()
+    {
+        return Some(pair);
+    }
+
+    let wide: Vec<u16> = icon_path.encode_utf16().chain(std::iter::once(0)).collect();
+    let big_w = unsafe { GetSystemMetrics(SM_CXICON) }.max(0);
+    let big_h = unsafe { GetSystemMetrics(SM_CYICON) }.max(0);
+    let small_w = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(0);
+    let small_h = unsafe { GetSystemMetrics(SM_CYSMICON) }.max(0);
+
+    let big = load_icon_handle(&wide, big_w, big_h);
+    let small = load_icon_handle(&wide, small_w, small_h).or(big);
+    let big = big.or(small);
+    let (Some(big_icon), Some(small_icon)) = (big, small) else {
+        tracing::warn!("加载窗口图标失败: {icon_path}");
+        return None;
+    };
+
+    cache
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(icon_path.to_string(), (big_icon, small_icon));
+    Some((big_icon, small_icon))
+}
+
+/// 调用 `LoadImageW` 按目标尺寸加载单个 `.ico` 句柄。
+/// 参数：wide_path - 以 NUL 结尾的 UTF-16 路径；width/height - 目标像素尺寸（为 0 时用默认尺寸）。
+/// 返回：有效非空句柄；加载失败返回 None。
+fn load_icon_handle(wide_path: &[u16], width: i32, height: i32) -> Option<isize> {
+    let flags = if width == 0 || height == 0 {
+        LR_LOADFROMFILE | LR_DEFAULTSIZE
+    } else {
+        LR_LOADFROMFILE
+    };
+    let handle = unsafe {
+        LoadImageW(
+            None,
+            PCWSTR(wide_path.as_ptr()),
+            IMAGE_ICON,
+            width,
+            height,
+            flags,
+        )
+    }
+    .ok()?;
+    if handle.is_invalid() {
+        return None;
+    }
+    let raw = handle.0 as isize;
+    (raw != 0).then_some(raw)
 }
 
 /// 隐藏窗口。
@@ -419,7 +523,13 @@ unsafe extern "system" fn collect_monitor(
 
 #[cfg(test)]
 mod tests {
-    use super::compute_centered_origin;
+    use super::{compute_centered_origin, set_window_icon};
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SendMessageW, ICON_BIG, ICON_SMALL, WINDOW_EX_STYLE,
+        WM_GETICON, WS_OVERLAPPEDWINDOW,
+    };
 
     #[test]
     fn compute_centered_origin_centers_and_clamps_to_work_area() {
@@ -437,5 +547,59 @@ mod tests {
             compute_centered_origin(100, 50, 900, 650, 1150, 700),
             (100, 50)
         );
+    }
+
+    #[test]
+    fn set_window_icon_assigns_big_and_small_icons_on_top_level_window() {
+        let icon_path = concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon.ico");
+        assert!(!set_window_icon(0, icon_path));
+        assert!(!set_window_icon(1, ""));
+        assert!(!set_window_icon(1, "Z:\\nonexistent\\icon.ico"));
+
+        let class_name: Vec<u16> = "STATIC".encode_utf16().chain(std::iter::once(0)).collect();
+        let title: Vec<u16> = "ZeroLaunchIconTest"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(class_name.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create probe window");
+
+        let applied = set_window_icon(hwnd.0 as isize, icon_path);
+        let big = unsafe {
+            SendMessageW(
+                hwnd,
+                WM_GETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(0)),
+            )
+        };
+        let small = unsafe {
+            SendMessageW(
+                hwnd,
+                WM_GETICON,
+                Some(WPARAM(ICON_SMALL as usize)),
+                Some(LPARAM(0)),
+            )
+        };
+        let _ = unsafe { DestroyWindow(hwnd) };
+
+        assert!(applied, "expected icon.ico to be loaded and applied");
+        assert_ne!(big.0, 0, "expected non-null ICON_BIG handle");
+        assert_ne!(small.0, 0, "expected non-null ICON_SMALL handle");
     }
 }
